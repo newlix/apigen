@@ -1,7 +1,7 @@
 # Every formatter and linter the module runs:
-#   go tool -modfile=golangci.mod golangci-lint fmt --diff
-#   go tool -modfile=golangci.mod golangci-lint run ./...
-# The linter's requirements live in golangci.mod, not go.mod: a module that requires this one would otherwise take
+#   go tool -modfile=tools.mod golangci-lint fmt --diff
+#   go tool -modfile=tools.mod golangci-lint run ./...
+# The linter's requirements live in tools.mod, not go.mod: a module that requires this one would otherwise take
 # them as minimum versions of its own dependencies.
 version: "2"
 run:

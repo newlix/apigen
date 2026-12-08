@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import App
 
-/// Every wire type decodes its sample, as in proof/wire.json, and
+/// Every wire type decodes its sample, as in integration/wire.json, and
 /// encodes back to the same JSON: the names and types match Go's.
 struct APIWireTests {
     private static let unknownKey = #"{"zz_key_this_build_does_not_know":1}"#
@@ -13,7 +13,7 @@ struct APIWireTests {
     private func samples() throws -> [String: Any] {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("proof/wire.json")
+            .appendingPathComponent("integration/wire.json")
         return try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any], "\(url.path) holds a JSON object")
     }
 

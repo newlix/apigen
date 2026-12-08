@@ -559,29 +559,29 @@ func TestASwiftRawStringOutlastsEveryQuoteAndHashInIt(t *testing.T) {
 	}
 }
 
-// proof is the module's own types generated into the projects under proof/, whose tests proof.sh runs with Swift and
-// Kotlin.
-func proof() Config {
+// integration is the module's own types generated into the projects under integration/, whose tests integration.sh
+// runs with Swift and Kotlin.
+func integration() Config {
 	cfg := swiftOnly()
-	cfg.Fixture = "proof/wire.json"
-	cfg.Swift = Swift{File: "proof/swift/Sources/App/API.swift", TestFile: "proof/swift/Tests/AppTests/APIWireTests.swift", Module: "App"}
+	cfg.Fixture = "integration/wire.json"
+	cfg.Swift = Swift{File: "integration/swift/Sources/App/API.swift", TestFile: "integration/swift/Tests/AppTests/APIWireTests.swift", Module: "App"}
 	cfg.Kotlin = Kotlin{
-		File:      "proof/kotlin/src/main/kotlin/app/api/Api.kt",
-		TestFile:  "proof/kotlin/src/test/kotlin/app/api/ApiWireTest.kt",
+		File:      "integration/kotlin/src/main/kotlin/app/api/Api.kt",
+		TestFile:  "integration/kotlin/src/test/kotlin/app/api/ApiWireTest.kt",
 		Package:   "app.api",
-		ModuleDir: "proof/kotlin",
+		ModuleDir: "integration/kotlin",
 	}
 	return cfg
 }
 
-func TestTheProofProjectsHoldWhatGenerateWritesNow(t *testing.T) {
+func TestTheIntegrationProjectsHoldWhatGenerateWritesNow(t *testing.T) {
 	t.Parallel()
 	if *update {
-		if err := Write(proof(), "."); err != nil {
+		if err := Write(integration(), "."); err != nil {
 			t.Fatal(err)
 		}
 	}
-	stale, err := Stale(proof(), ".")
+	stale, err := Stale(integration(), ".")
 	if err != nil {
 		t.Fatal(err)
 	}

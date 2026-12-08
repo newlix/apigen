@@ -11,12 +11,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Every wire type decodes its sample in proof/wire.json and encodes back to the same JSON:
+ * Every wire type decodes its sample in integration/wire.json and encodes back to the same JSON:
  * the names and types match Go's.
  */
 class ApiWireTest {
   private val samples: JsonObject =
-      ApiJson.parseToJsonElement(File("../../proof/wire.json").readText()).jsonObject
+      ApiJson.parseToJsonElement(File("../../integration/wire.json").readText()).jsonObject
 
   private val unknownKey = """{"zz_key_this_build_does_not_know":1}"""
 
