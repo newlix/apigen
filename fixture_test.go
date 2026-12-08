@@ -66,8 +66,8 @@ func checkedSamples(structs []structType) (map[string]jsontext.Value, error) {
 }
 
 // fixture is every sample by its type's name.
-func (g generator) fixture() ([]byte, error) {
-	out, err := jsonv2.Marshal(g.samples, jsonv2.Deterministic(true), jsontext.WithIndent("  "), jsontext.EscapeForHTML(true))
+func (w wire) fixture() ([]byte, error) {
+	out, err := jsonv2.Marshal(w.samples, jsonv2.Deterministic(true), jsontext.WithIndent("  "), jsontext.EscapeForHTML(true))
 	if err != nil {
 		return nil, err
 	}

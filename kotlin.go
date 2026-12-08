@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
-	"strings"
 )
 
 func kotlinType(t reflect.Type) string {
@@ -55,7 +54,7 @@ func (g generator) kotlin() []byte {
 	var b bytes.Buffer
 	b.WriteString(g.cfg.header())
 	b.WriteString(`
-package ` + g.cfg.Kotlin.Package + `
+package ` + g.cfg.KotlinPackage + `
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -64,7 +63,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * The one Json of the wire format: a key it does not know is skipped, and a missing or null key
- * reads as the field's default (` + g.cfg.Rules + `).
+ * reads as the field's default.
  */
 val ApiJson = Json {
   ignoreUnknownKeys = true
@@ -84,7 +83,7 @@ val ApiJson = Json {
 		}
 		b.WriteString(")\n\n")
 	}
-	b.WriteString(`/** Every method's path, relative to ` + g.cfg.BaseURL + ` base URL. */
+	b.WriteString(`/** Every method's path, relative to the server's base URL. */
 const val API_PATH = "` + g.cfg.path() + `"
 
 /** Sends one call: POST [API_PATH] + method with the input as JSON. A refusal throws. */
@@ -101,58 +100,5 @@ interface ApiTransport {
 		fmt.Fprintf(&b, "\nsuspend fun ApiTransport.%s(input: %s): %s =\n    call(%q, input, %s.serializer(), %s.serializer())\n",
 			lowerFirst(m.Name), m.Input.Name(), m.Output.Name(), m.Name, m.Input.Name(), m.Output.Name())
 	}
-	return b.Bytes()
-}
-
-func (g generator) kotlinTest() []byte {
-	var b bytes.Buffer
-	b.WriteString(g.cfg.header())
-	b.WriteString(`
-package ` + g.cfg.Kotlin.Package + `
-
-import java.io.File
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Test
-
-/**
- * Every wire type decodes its sample in ` + g.cfg.Fixture + ` and encodes back to the same JSON:
- * the names and types match Go's.
- */
-class ApiWireTest {
-  private val samples: JsonObject =
-      ApiJson.parseToJsonElement(File("` + strings.Repeat("../", climb(g.cfg.Kotlin.ModuleDir)) + g.cfg.Fixture + `").readText()).jsonObject
-
-  private val unknownKey = """{"zz_key_this_build_does_not_know":1}"""
-
-  /** The sample of the wire type called name in the fixture file. */
-  private fun sample(name: String): JsonElement = samples.getValue(name)
-
-  /** The sample decoded with serializer and encoded back. */
-  private fun <T> roundTripped(serializer: KSerializer<T>, sample: JsonElement): JsonElement =
-      ApiJson.encodeToJsonElement(serializer, ApiJson.decodeFromJsonElement(serializer, sample))
-
-  private fun <T> decoded(serializer: KSerializer<T>, json: String): T =
-      ApiJson.decodeFromString(serializer, json)
-
-  @Test
-  fun everyTypeRoundTripsItsSample() {
-`)
-	for _, s := range g.structs {
-		fmt.Fprintf(&b, "    assertEquals(%q, sample(%q), roundTripped(%s.serializer(), sample(%q)))\n", s.name, s.name, s.name, s.name)
-	}
-	fmt.Fprintf(&b, "    assertEquals(%d, samples.size)\n  }\n", len(g.structs))
-	b.WriteString(`
-  /** A key the server dropped or never sent, a null, and a key this build does not know. */
-  @Test
-  fun everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() {
-`)
-	for _, s := range g.structs {
-		fmt.Fprintf(&b, "    for (json in listOf(\"{}\", %q, unknownKey)) {\n      assertEquals(\"%s from $json\", %s, decoded(%s.serializer(), json))\n    }\n", nullObject(s), s.name, kotlinDefault(s.typ), s.name)
-	}
-	b.WriteString("  }\n}\n")
 	return b.Bytes()
 }

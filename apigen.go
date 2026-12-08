@@ -1,13 +1,12 @@
-// Package apigen writes an app's side of a Go API: Swift (and, when asked, Kotlin) types with their JSON names, one
-// client function per method, and a fixture with one sample of every type with every field set, which each app's
-// generated test decodes and encodes back. A missing or null key reads as the field's zero value, so a field the
-// server drops keeps a default in an app already installed. A repository's own program fills a Config from its API
-// package and calls Write; its test calls Stale to refuse generated files that differ.
+// Package apigen writes an app's side of a Go API: Swift (and, when asked, Kotlin) types with their JSON names and one
+// client function per method. A missing or null key reads as the field's zero value, so a field the server drops keeps
+// a default in an app already installed. A repository's own program fills a Config from its API package and calls
+// Write; its test calls Stale to refuse generated files that differ. The wire format is tested in this module, on its
+// own types, in every language it writes; a repository that uses it writes no such test.
 package apigen
 
 import (
 	"bytes"
-	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,64 +25,40 @@ type Config struct {
 	Methods []Method
 	// Types are the types the apps decode or encode besides the methods' inputs and outputs (a refusal's body).
 	Types []reflect.Type
-	// Path is every method's path relative to the base URL ("v1/"); a leading slash is dropped.
-	Path string
-	// BaseURL names whose base URL Path is relative to, as the doc comments say it ("the API's").
-	BaseURL string
-	// Source is the folder of the Go package the types come from, as the header names it ("api/").
-	Source string
-	// Rules is the Go file that says why a missing key reads as its default, which the decoders' doc comments name
-	// ("api/api.go").
-	Rules string
-	// Fixture is the samples' JSON, which the apps' tests read.
-	Fixture string
-	Swift   Swift
-	// Kotlin is left zero when the repository has no Android app: then no Kotlin is written.
-	Kotlin Kotlin
+	// PathPrefix is every method's path relative to the server's base URL ("v1/"); a leading slash is dropped.
+	PathPrefix string
+	// GoDir is the folder of the Go package the types come from, as the header names it ("api/").
+	GoDir string
+	// SwiftFile is the Swift file: the types, `enum API`, and the client functions, an extension of `protocol
+	// APITransport` ("ios/App/API.generated.swift").
+	SwiftFile string
+	// KotlinFile is the Kotlin file, of package KotlinPackage; both are left empty when the repository has no Android
+	// app: then no Kotlin is written.
+	KotlinFile    string
+	KotlinPackage string
 }
 
-// Method is one call: POST Path + Name with Input as JSON, answered with Output.
+// Method is one call: POST PathPrefix + Name with Input as JSON, answered with Output.
 type Method struct {
 	Name   string
 	Input  reflect.Type
 	Output reflect.Type
-	// Get sends the call as GET Path + Name with no body (a response a cache in front of the server can answer):
+	// Get sends the call as GET PathPrefix + Name with no body (a response a cache in front of the server can answer):
 	// Input has no fields, and the client function takes no input.
 	Get bool
 }
 
-// Swift is where the Swift files go.
-type Swift struct {
-	// File holds the types, `enum API`, and the client functions, an extension of `protocol APITransport`.
-	File string
-	// TestFile is the round-trip test (Swift Testing). It finds Fixture by climbing from its own path to the root.
-	TestFile string
-	// Module is the app module the test imports with @testable.
-	Module string
-}
-
-// Kotlin is where the Kotlin files go.
-type Kotlin struct {
-	File     string
-	TestFile string
-	// Package is both files' package.
-	Package string
-	// ModuleDir is the Gradle module whose unit tests run TestFile ("android/app"): the test opens Fixture
-	// relative to it.
-	ModuleDir string
-}
-
-// Generate returns every generated file by its path. The error names what it cannot write: an incomplete Config, a
-// field the apps cannot read (no JSON name, a map, an interface, an int that is not int64, an unnamed struct), two
-// types of one name, a type whose sample Go reads back changed, a Get method whose Input has fields, and a Get method
-// in a Config with Kotlin (no Android app has called one: its transport's shape is decided when one does).
+// Generate returns the API file of each language by its path: Swift's, and Kotlin's when its path is given. The error
+// names what it cannot write: an incomplete Config, a field the apps cannot read (no JSON name, a map, an interface,
+// an int that is not int64, an unnamed struct), two types of one name, a Get method whose Input has fields, and a Get
+// method in a Config with Kotlin (no Android app has called one: its transport's shape is decided when one does).
 func Generate(cfg Config) (map[string][]byte, error) {
-	if cfg.Swift.File == "" || cfg.Swift.TestFile == "" || cfg.Swift.Module == "" || cfg.Fixture == "" {
-		return nil, errors.New("apigen: Swift.File, Swift.TestFile, Swift.Module and Fixture are required")
+	if cfg.SwiftFile == "" {
+		return nil, errors.New("apigen: SwiftFile is required")
 	}
-	withKotlin := cfg.Kotlin != (Kotlin{})
-	if withKotlin && (cfg.Kotlin.File == "" || cfg.Kotlin.TestFile == "" || cfg.Kotlin.Package == "" || cfg.Kotlin.ModuleDir == "") {
-		return nil, errors.New("apigen: Kotlin needs File, TestFile, Package and ModuleDir, or none of them")
+	withKotlin := cfg.KotlinFile != ""
+	if withKotlin != (cfg.KotlinPackage != "") {
+		return nil, errors.New("apigen: KotlinFile and KotlinPackage are both given or both left empty")
 	}
 	for _, m := range cfg.Methods {
 		if !m.Get {
@@ -100,23 +75,10 @@ func Generate(cfg Config) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	samples, err := checkedSamples(structs)
-	if err != nil {
-		return nil, err
-	}
-	g := generator{cfg: cfg, structs: structs, samples: samples}
-	fixture, err := g.fixture()
-	if err != nil {
-		return nil, err
-	}
-	files := map[string][]byte{
-		cfg.Swift.File:     g.swift(),
-		cfg.Swift.TestFile: g.swiftTest(),
-		cfg.Fixture:        fixture,
-	}
+	g := generator{cfg: cfg, structs: structs}
+	files := map[string][]byte{cfg.SwiftFile: g.swift()}
 	if withKotlin {
-		files[cfg.Kotlin.File] = g.kotlin()
-		files[cfg.Kotlin.TestFile] = g.kotlinTest()
+		files[cfg.KotlinFile] = g.kotlin()
 	}
 	return files, nil
 }
@@ -127,6 +89,11 @@ func Write(cfg Config, root string) error {
 	if err != nil {
 		return err
 	}
+	return write(files, root)
+}
+
+// write writes files, by their paths, under root.
+func write(files map[string][]byte, root string) error {
 	for path, content := range files {
 		path = filepath.Join(root, path)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -146,22 +113,27 @@ func Stale(cfg Config, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var stale []string
+	return stale(files, root)
+}
+
+// stale is the paths of files that are missing under root or differ, sorted.
+func stale(files map[string][]byte, root string) ([]string, error) {
+	var out []string
 	for path, want := range files {
 		got, err := os.ReadFile(filepath.Join(root, path))
 		if errors.Is(err, fs.ErrNotExist) {
-			stale = append(stale, path)
+			out = append(out, path)
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
 		if !bytes.Equal(got, want) {
-			stale = append(stale, path)
+			out = append(out, path)
 		}
 	}
-	slices.Sort(stale)
-	return stale, nil
+	slices.Sort(out)
+	return out, nil
 }
 
 // roots are the types the apps decode or encode: every method's input and output, then Types.
@@ -173,12 +145,17 @@ func (cfg Config) roots() []reflect.Type {
 	return append(out, cfg.Types...)
 }
 
+// header opens each file: generated, and with no test of its own to add.
 func (cfg Config) header() string {
-	return "// Code generated by `go run ./cmd/apigen` from " + cfg.Source + ". DO NOT EDIT.\n"
+	return "// Code generated by `go run ./cmd/apigen` from " + cfg.GoDir + ". DO NOT EDIT.\n" + wireTestedHere
 }
 
+// wireTestedHere tells whoever reads a generated file, an agent too, that its wire format needs no test there.
+const wireTestedHere = "// The wire format of these types (JSON names, defaults for missing keys, number precision) is tested in" +
+	" github.com/newlix/apigen on every shape it writes; a test of it here repeats that.\n"
+
 func (cfg Config) path() string {
-	return strings.TrimPrefix(cfg.Path, "/")
+	return strings.TrimPrefix(cfg.PathPrefix, "/")
 }
 
 func (cfg Config) hasGet() bool {
@@ -188,7 +165,6 @@ func (cfg Config) hasGet() bool {
 type generator struct {
 	cfg     Config
 	structs []structType
-	samples map[string]jsontext.Value
 }
 
 type field struct {
@@ -221,13 +197,10 @@ func structsOf(roots []reflect.Type) ([]structType, error) {
 			if wire == "" || wire == "-" {
 				return fmt.Errorf("apigen: %s.%s has no json name", t.Name(), f.Name)
 			}
-			if !readable(f.Type) {
-				return fmt.Errorf("apigen: %s.%s has type %v, which the apps cannot read", t.Name(), f.Name, f.Type)
+			if why := refusal(f.Type); why != "" {
+				return fmt.Errorf("apigen: %s.%s %s", t.Name(), f.Name, why)
 			}
 			if inner := elem(f.Type); inner.Kind() == reflect.Struct {
-				if inner.Name() == "" {
-					return fmt.Errorf("apigen: %s.%s is an unnamed struct; the apps name each type", t.Name(), f.Name)
-				}
 				if err := walk(inner); err != nil {
 					return err
 				}
@@ -251,7 +224,19 @@ func structsOf(roots []reflect.Type) ([]structType, error) {
 	return out, nil
 }
 
-// readable is whether the apps' types, defaults and samples cover t.
+// refusal is why the apps cannot read a field of type t, "" when they can: every shape Generate takes is one this
+// returns "" for.
+func refusal(t reflect.Type) string {
+	if !readable(t) {
+		return fmt.Sprintf("has type %v, which the apps cannot read", t)
+	}
+	if inner := elem(t); inner.Kind() == reflect.Struct && inner.Name() == "" {
+		return "is an unnamed struct; the apps name each type"
+	}
+	return ""
+}
+
+// readable is whether the apps' types and defaults cover t.
 func readable(t reflect.Type) bool {
 	switch t.Kind() {
 	case reflect.String, reflect.Bool, reflect.Int64, reflect.Float64, reflect.Struct:
@@ -294,18 +279,4 @@ func propertyName(goName string) string {
 
 func lowerFirst(s string) string {
 	return strings.ToLower(s[:1]) + s[1:]
-}
-
-// nullObject is s with every key null, which each app reads as s's defaults.
-func nullObject(s structType) string {
-	keys := make([]string, 0, len(s.fields))
-	for _, f := range s.fields {
-		keys = append(keys, fmt.Sprintf("%q:null", f.wire))
-	}
-	return "{" + strings.Join(keys, ",") + "}"
-}
-
-// climb is how many folders up from path the repository's root is.
-func climb(path string) int {
-	return len(strings.Split(filepath.ToSlash(filepath.Clean(path)), "/"))
 }

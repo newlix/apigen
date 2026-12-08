@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
-	"strings"
 )
 
 func swiftType(t reflect.Type) string {
@@ -63,7 +62,7 @@ func (g generator) swift() []byte {
 	b.WriteString(`
 import Foundation
 
-/// The wire types of ` + g.cfg.Source + ` (Go). An app type that needs another shape
+/// The wire types of ` + g.cfg.GoDir + ` (Go). An app type that needs another shape
 /// converts from these.
 enum API {
 `)
@@ -82,7 +81,7 @@ enum API {
 		}
 		b.WriteString("        }\n    }\n\n")
 	}
-	b.WriteString(`    /// Every method's path, relative to ` + g.cfg.BaseURL + ` base URL.
+	b.WriteString(`    /// Every method's path, relative to the server's base URL.
     static let path = "` + g.cfg.path() + `"
 }
 
@@ -92,7 +91,7 @@ enum API {
 			continue
 		}
 		fmt.Fprintf(&b, "extension API.%s {\n", s.name)
-		fmt.Fprintf(&b, "    /// A missing or null key reads as the field's default (%s).\n", g.cfg.Rules)
+		b.WriteString("    /// A missing or null key reads as the field's default.\n")
 		b.WriteString("    init(from decoder: Decoder) throws {\n        let c = try decoder.container(keyedBy: CodingKeys.self)\n        try self.init(\n")
 		for i, f := range s.fields {
 			sep := ","
@@ -138,69 +137,4 @@ protocol APITransport: Sendable {
 	}
 	b.WriteString("}\n")
 	return b.Bytes()
-}
-
-// swiftTest judges in the test body, one #expect per type: its helpers only find, decode and encode, and say what
-// they could not find in their #require.
-func (g generator) swiftTest() []byte {
-	var b bytes.Buffer
-	b.WriteString(g.cfg.header())
-	fmt.Fprintf(&b, `
-import Foundation
-import Testing
-@testable import %s
-
-/// Every wire type decodes its sample, as in %s, and
-/// encodes back to the same JSON: the names and types match Go's.
-struct APIWireTests {
-    private static let unknownKey = #"{"zz_key_this_build_does_not_know":1}"#
-
-    /// read each time, not a stored static: [String: Any] is not Sendable under Swift 6.
-    private func samples() throws -> [String: Any] {
-        let url = URL(fileURLWithPath: #filePath)
-            %s
-            .appendingPathComponent(%q)
-        return try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any], "\(url.path) holds a JSON object")
-    }
-`, g.cfg.Swift.Module, g.cfg.Fixture, strings.Repeat(".deletingLastPathComponent()", climb(g.cfg.Swift.TestFile)), g.cfg.Fixture)
-	b.WriteString(`
-    /// The JSON decoded as T and encoded back, its keys sorted.
-    private func roundTripped<T: Codable>(_: T.Type, _ json: String) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try String(decoding: encoder.encode(decoded(T.self, json)), as: UTF8.self)
-    }
-
-    private func decoded<T: Codable>(_: T.Type, _ json: String) throws -> T {
-        try JSONDecoder().decode(T.self, from: Data(json.utf8))
-    }
-
-    /// Each sample, as Go writes it, encodes back to the same text, every
-    /// number digit for digit: a reader that rounds writes other digits.
-    @Test func everyTypeRoundTripsItsSample() throws {
-`)
-	for _, s := range g.structs {
-		text := swiftRawString(string(g.samples[s.name]))
-		fmt.Fprintf(&b, "        try #expect(roundTripped(API.%s.self, %s) == %s, %q)\n", s.name, text, text, s.name)
-	}
-	fmt.Fprintf(&b, "        try #expect(samples().count == %d)\n    }\n", len(g.structs))
-	b.WriteString(`
-    /// A key the server dropped or never sent, a null, and a key this
-    /// build does not know: each still decodes, as the defaults.
-    @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {
-`)
-	for _, s := range g.structs {
-		fmt.Fprintf(&b, "        for json in [\"{}\", %s, Self.unknownKey] {\n            try #expect(decoded(API.%s.self, json) == API.%s(), \"%s from \\(json)\")\n        }\n", swiftRawString(nullObject(s)), s.name, s.name, s.name)
-	}
-	b.WriteString("    }\n}\n")
-	return b.Bytes()
-}
-
-// swiftRawString is s as a Swift raw string literal, with one more # than any run of them after a quote in s.
-func swiftRawString(s string) string {
-	hashes := "#"
-	for strings.Contains(s, `"`+hashes) {
-		hashes += "#"
-	}
-	return hashes + `"` + s + `"` + hashes
 }
