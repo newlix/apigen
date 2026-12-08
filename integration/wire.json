@@ -6,6 +6,11 @@
   "Extra": {},
   "ListShelvesInput": {},
   "ListShelvesOutput": {
+    "last_marker": {},
+    "marker": {},
+    "markers": [
+      {}
+    ],
     "shelves": [
       {
         "heights": [

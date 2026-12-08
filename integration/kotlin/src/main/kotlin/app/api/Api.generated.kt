@@ -60,13 +60,16 @@ data class PutNoteOutput(
 
 @Serializable data object ListShelvesInput
 
+@Serializable data object Extra
+
 @Serializable
 data class ListShelvesOutput(
     @SerialName("shelves") val shelves: List<Shelf> = emptyList(),
     @SerialName("url_path") val urlPath: String = "",
+    @SerialName("marker") val marker: Extra = Extra,
+    @SerialName("last_marker") val lastMarker: Extra? = null,
+    @SerialName("markers") val markers: List<Extra> = emptyList(),
 )
-
-@Serializable data object Extra
 
 @Serializable
 data class ErrorBody(

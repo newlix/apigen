@@ -80,17 +80,23 @@ enum API {
 
     struct ListShelvesInput: Codable, Equatable, Sendable {}
 
+    struct Extra: Codable, Equatable, Sendable {}
+
     struct ListShelvesOutput: Codable, Equatable, Sendable {
         var shelves: [Shelf] = []
         var urlPath: String = ""
+        var marker: Extra = .init()
+        var lastMarker: Extra? = nil
+        var markers: [Extra] = []
 
         enum CodingKeys: String, CodingKey {
             case shelves = "shelves"
             case urlPath = "url_path"
+            case marker = "marker"
+            case lastMarker = "last_marker"
+            case markers = "markers"
         }
     }
-
-    struct Extra: Codable, Equatable, Sendable {}
 
     struct ErrorBody: Codable, Equatable, Sendable {
         var code: String = ""
@@ -172,7 +178,10 @@ extension API.ListShelvesOutput {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             shelves: c.decodeIfPresent([API.Shelf].self, forKey: .shelves) ?? [],
-            urlPath: c.decodeIfPresent(String.self, forKey: .urlPath) ?? ""
+            urlPath: c.decodeIfPresent(String.self, forKey: .urlPath) ?? "",
+            marker: c.decodeIfPresent(API.Extra.self, forKey: .marker) ?? .init(),
+            lastMarker: c.decodeIfPresent(API.Extra.self, forKey: .lastMarker),
+            markers: c.decodeIfPresent([API.Extra].self, forKey: .markers) ?? []
         )
     }
 }

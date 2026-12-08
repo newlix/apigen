@@ -289,12 +289,16 @@ func shapeOf(t reflect.Type) ([]string, reflect.Kind) {
 	return wrappers, t.Kind()
 }
 
-// shapeKey names the shape a fixture must hold for a field type: its wrappers and leaf, and past one wrapper its
-// wrappers alone, since the generators decide by a field's outermost wrapper and recurse below it.
+// shapeKey names the shape a fixture must hold for a field type: its wrappers and leaf, a struct with no fields apart
+// (Kotlin's data object), and past one wrapper its wrappers alone, since the generators decide by a field's outermost
+// wrapper and recurse below it.
 func shapeKey(t reflect.Type) string {
 	wrappers, leaf := shapeOf(t)
 	if len(wrappers) > 1 {
 		return strings.Join(wrappers, "") + " of any type"
+	}
+	if leaf == reflect.Struct && elem(t).NumField() == 0 {
+		return strings.Join(wrappers, "") + "empty struct"
 	}
 	return strings.Join(wrappers, "") + leaf.String()
 }
@@ -324,7 +328,7 @@ func TestEveryShapeGenerateTakesIsHeldByAnIntegrationType(t *testing.T) {
 		reflect.TypeFor[float32](), reflect.TypeFor[float64](), reflect.TypeFor[complex64](),
 		reflect.TypeFor[complex128](), reflect.TypeFor[[1]string](), reflect.TypeFor[chan string](),
 		reflect.TypeFor[func()](), reflect.TypeFor[any](), reflect.TypeFor[map[string]string](),
-		reflect.TypeFor[string](), reflect.TypeFor[Note](), reflect.TypeFor[unnamed](),
+		reflect.TypeFor[string](), reflect.TypeFor[Note](), reflect.TypeFor[Extra](), reflect.TypeFor[unnamed](),
 		reflect.TypeFor[unsafe.Pointer](),
 	}
 	wraps := []func(reflect.Type) reflect.Type{reflect.PointerTo, reflect.SliceOf}

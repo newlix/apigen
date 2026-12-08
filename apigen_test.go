@@ -50,8 +50,11 @@ type PutNoteOutput struct {
 type ListShelvesInput struct{}
 
 type ListShelvesOutput struct {
-	Shelves []Shelf `json:"shelves"`
-	URLPath string  `json:"url_path"`
+	Shelves    []Shelf `json:"shelves"`
+	URLPath    string  `json:"url_path"`
+	Marker     Extra   `json:"marker"`
+	LastMarker *Extra  `json:"last_marker"`
+	Markers    []Extra `json:"markers"`
 }
 
 type ErrorBody struct {
@@ -66,7 +69,7 @@ type ShelfOf struct {
 	Note Note `json:"note"`
 }
 
-var update = flag.Bool("update", false, "write the golden files under testdata/ from what Generate writes now")
+var update = flag.Bool("update", false, "write the generated files under testdata/ and integration/ from what the module writes now")
 
 func swiftOnly() Config {
 	return Config{
