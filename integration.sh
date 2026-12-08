@@ -39,11 +39,11 @@ elif [ -n "$mac" ] && dir=$(ssh "$mac" 'command -v swift >/dev/null && mktemp -d
   ssh "$mac" "rm -rf '$dir'"
 fi
 # Swift Testing's last line; XCTest's "Executed 0 tests" alone would exit 0 too
-if ran=$(grep -E 'Test run with 2 tests in 1 suite passed' "$out"); then
+if ran=$(grep -E 'Test run with 3 tests in 1 suite passed' "$out"); then
   result swift passed "${ran#*✔ }"
 elif [ -s "$out" ]; then
   grep -E '✘|error:' "$out" | head -20
-  result swift failed "the 2 wire tests did not all run and pass"
+  result swift failed "the 3 wire tests did not all run and pass"
 else
   result swift not-run "no swift here, and no Mac given that has it (./integration.sh <ssh host>)"
 fi
@@ -53,11 +53,11 @@ if command -v java >/dev/null; then
   dir=$(mktemp -d)
   copy kotlin | tar -C "$dir" -xf -
   out=$(cd "$dir/integration/kotlin" && ./gradlew test --console=plain 2>&1)
-  if grep -q 'tests="2" skipped="0" failures="0" errors="0"' "$dir/integration/kotlin/build/test-results/test/TEST-app.api.ApiWireTest.xml" 2>/dev/null; then
-    result kotlin passed "2 tests ran, 0 failed"
+  if grep -q 'tests="3" skipped="0" failures="0" errors="0"' "$dir/integration/kotlin/build/test-results/test/TEST-app.api.ApiWireTest.xml" 2>/dev/null; then
+    result kotlin passed "3 tests ran, 0 failed"
   else
     grep -E 'FAILED|AssertionError|e: ' <<<"$out" | head -20
-    result kotlin failed "the 2 wire tests did not all run and pass"
+    result kotlin failed "the 3 wire tests did not all run and pass"
   fi
   rm -rf "$dir"
 else

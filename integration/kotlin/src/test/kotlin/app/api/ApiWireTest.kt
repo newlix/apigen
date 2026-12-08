@@ -71,4 +71,12 @@ class ApiWireTest {
       assertEquals("ErrorBody from $json", ErrorBody(), decoded(ErrorBody.serializer(), json))
     }
   }
+
+  /** The constructor takes no argument or one, the rest defaulting, and what it builds is a map key. */
+  @Test
+  fun aTypeBuiltWithOneArgumentIsAKeyApartFromItsDefaults() {
+    val keys = mapOf(Note() to "none", Note(words = 1L) to "one")
+    assertEquals("one", keys[Note(words = 1L)])
+    assertEquals("none", keys[Note()])
+  }
 }

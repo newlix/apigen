@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 )
 
@@ -72,7 +73,18 @@ struct APIWireTests {
 	for _, s := range w.structs {
 		fmt.Fprintf(&b, "        for json in [\"{}\", %s, Self.unknownKey] {\n            try #expect(Set([decoded(API.%s.self, json)]) == [API.%s()], \"%s from \\(json)\")\n        }\n", swiftRawString(nullObject(s)), s.name, s.name, s.name)
 	}
-	b.WriteString("    }\n}\n")
+	s, f := w.intField()
+	fmt.Fprintf(&b, `    }
+
+    /// The memberwise init takes no argument or one, the rest defaulting, and
+    /// what it builds is a dictionary key: Hashable, with an Int from Go's int.
+    @Test func aTypeBuiltWithOneArgumentIsAKeyApartFromItsDefaults() {
+        let keys = [API.%[1]s(): "none", API.%[1]s(%[2]s: 1): "one"]
+        #expect(keys[API.%[1]s(%[2]s: 1)] == "one")
+        #expect(keys[API.%[1]s()] == "none")
+    }
+}
+`, s.name, f.name)
 	return b.Bytes()
 }
 
@@ -134,8 +146,32 @@ class ApiWireTest {
 	for _, s := range w.structs {
 		fmt.Fprintf(&b, "    for (json in listOf(\"{}\", %q, unknownKey)) {\n      assertEquals(\"%s from $json\", %s, decoded(%s.serializer(), json))\n    }\n", nullObject(s), s.name, kotlinDefault(s.typ), s.name)
 	}
-	b.WriteString("  }\n}\n")
+	s, f := w.intField()
+	fmt.Fprintf(&b, `  }
+
+  /** The constructor takes no argument or one, the rest defaulting, and what it builds is a map key. */
+  @Test
+  fun aTypeBuiltWithOneArgumentIsAKeyApartFromItsDefaults() {
+    val keys = mapOf(%[1]s() to "none", %[1]s(%[2]s = 1L) to "one")
+    assertEquals("one", keys[%[1]s(%[2]s = 1L)])
+    assertEquals("none", keys[%[1]s()])
+  }
+}
+`, s.name, f.name)
 	return b.Bytes()
+}
+
+// intField is the first field of Go type int and its struct, which each app's third test builds with that field as
+// the one argument.
+func (w wire) intField() (structType, field) {
+	for _, s := range w.structs {
+		for _, f := range s.fields {
+			if f.typ.Kind() == reflect.Int {
+				return s, f
+			}
+		}
+	}
+	panic("apigen: no integration type has an int field")
 }
 
 // nullObject is s with every key null, which each app reads as s's defaults.

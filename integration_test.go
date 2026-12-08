@@ -3,6 +3,7 @@ package apigen
 import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -115,6 +116,7 @@ func TestTheAppsTestsRoundTripAndReadDefaultsOfEveryType(t *testing.T) {
 		"        let url = URL(fileURLWithPath: #filePath)\n            " + strings.Repeat(".deletingLastPathComponent()", 5) + "\n",
 		"\nimport App\n",
 		`#"{"code":null,"message":null}"#`,
+		`let keys = [API.Note(): "none", API.Note(words: 1): "one"]`,
 	} {
 		if !strings.Contains(swiftTest, want) {
 			t.Errorf("APIWireTests.swift has no %q", want)
@@ -130,6 +132,7 @@ func TestTheAppsTestsRoundTripAndReadDefaultsOfEveryType(t *testing.T) {
 		`File("../../integration/wire.json")`,
 		`assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))`,
 		`assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))`,
+		`val keys = mapOf(Note() to "none", Note(words = 1L) to "one")`,
 	} {
 		if !strings.Contains(kotlinTest, want) {
 			t.Errorf("ApiWireTest.kt has no %q", want)
@@ -198,6 +201,50 @@ func TestGosRoundTripFailsOnALossyReader(t *testing.T) {
 	want := `apigen: Go reads Clock's sample back as {"at":9007199254740996}, want {"at":9007199254740997}`
 	if _, err = checkedSamples(structs); err == nil || err.Error() != want {
 		t.Errorf("checkedSamples with a lossy reader: error %v, want %q", err, want)
+	}
+}
+
+var errRefused = errors.New("refused")
+
+// refusingReader refuses every number it is given to read.
+type refusingReader int64
+
+func (*refusingReader) UnmarshalJSON([]byte) error { return errRefused }
+
+// refusingWriter reads its number and refuses to write it.
+type refusingWriter int64
+
+func (*refusingWriter) UnmarshalJSON([]byte) error { return nil }
+
+func (refusingWriter) MarshalJSON() ([]byte, error) { return nil, errRefused }
+
+type Unreadable struct {
+	At refusingReader `json:"at"`
+}
+
+type Unwritable struct {
+	At refusingWriter `json:"at"`
+}
+
+func TestGosRoundTripFailsOnASampleItsTypeCannotRead(t *testing.T) {
+	t.Parallel()
+	roundTripFails(t, reflect.TypeFor[Unreadable](), "apigen: Go cannot read Unreadable's sample: ")
+}
+
+func TestGosRoundTripFailsOnAValueItsTypeCannotWriteBack(t *testing.T) {
+	t.Parallel()
+	roundTripFails(t, reflect.TypeFor[Unwritable](), "apigen: Go cannot write Unwritable's sample back: ")
+}
+
+// roundTripFails checks that checkedSamples of typ fails with the refusal, its message opening with want.
+func roundTripFails(t *testing.T, typ reflect.Type, want string) {
+	t.Helper()
+	structs, err := structsOf([]reflect.Type{typ})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = checkedSamples(structs); !errors.Is(err, errRefused) || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("checkedSamples of %v: error %v, want %q… wrapping %q", typ, err, want, errRefused)
 	}
 }
 

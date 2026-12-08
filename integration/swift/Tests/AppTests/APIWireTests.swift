@@ -71,4 +71,12 @@ struct APIWireTests {
             try #expect(Set([decoded(API.ErrorBody.self, json)]) == [API.ErrorBody()], "ErrorBody from \(json)")
         }
     }
+
+    /// The memberwise init takes no argument or one, the rest defaulting, and
+    /// what it builds is a dictionary key: Hashable, with an Int from Go's int.
+    @Test func aTypeBuiltWithOneArgumentIsAKeyApartFromItsDefaults() {
+        let keys = [API.Note(): "none", API.Note(words: 1): "one"]
+        #expect(keys[API.Note(words: 1)] == "one")
+        #expect(keys[API.Note()] == "none")
+    }
 }

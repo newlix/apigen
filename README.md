@@ -71,8 +71,9 @@ Each number's sample is one a narrower reader changes (an odd int or int64 above
 `./integration.sh [mac-ssh-host]` runs, and prints each as ran and passed, FAILED or NOT RUN:
 - Go: `go test`, in which every sample decodes into its Go type and encodes back the same, number for number;
 - Swift: `swift test` in `integration/swift` (here on macOS, else on the Mac given): every type decodes its sample and
-  encodes it back digit for digit, and reads a missing, null or unknown key as its defaults;
-- Kotlin: `./gradlew test` in `integration/kotlin`, the same two tests.
+  encodes it back digit for digit, reads a missing, null or unknown key as its defaults, and is built by its
+  memberwise init with no argument and with one (an int) as distinct dictionary keys;
+- Kotlin: `./gradlew test` in `integration/kotlin`, the same three tests.
 
 It exits non-zero unless all three ran and passed. `go test -update` rewrites the generated files under `integration/`
 and `testdata/`, and `go test` fails while they are stale.
