@@ -1,7 +1,7 @@
 package apigen
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"flag"
 	"fmt"
 	"os"
@@ -168,7 +168,7 @@ func TestEveryTypesSampleSetsEachFieldToAValueOfItsOwn(t *testing.T) {
 	t.Parallel()
 	cfg := swiftOnly()
 	var samples map[string]any
-	if err := json.Unmarshal(generate(t, cfg)[cfg.Fixture], &samples); err != nil {
+	if err := jsonv2.Unmarshal(generate(t, cfg)[cfg.Fixture], &samples); err != nil {
 		t.Fatalf("the fixture does not decode: %v", err)
 	}
 	types := wireTypes(cfg)

@@ -1,7 +1,8 @@
 package apigen
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"reflect"
 )
@@ -41,7 +42,7 @@ func (g generator) fixture() ([]byte, error) {
 		n := 0
 		all[s.name] = sample(s.typ, s.name, &n)
 	}
-	out, err := json.MarshalIndent(all, "", "  ")
+	out, err := jsonv2.Marshal(all, jsonv2.Deterministic(true), jsontext.WithIndent("  "), jsontext.EscapeForHTML(true))
 	if err != nil {
 		return nil, err
 	}
