@@ -151,8 +151,8 @@ func (cfg Config) header() string {
 }
 
 // wireTestedHere tells whoever reads a generated file, an agent too, that its wire format needs no test there.
-const wireTestedHere = "// The wire format of these types (JSON names, defaults for missing keys, number precision) is tested in" +
-	" github.com/newlix/apigen on every shape it writes; a test of it here repeats that.\n"
+const wireTestedHere = "// The wire format of these types (JSON names, defaults for missing keys, number precision) is tested in\n" +
+	"// github.com/newlix/apigen on every shape it writes; a test of it here repeats that.\n"
 
 func (cfg Config) path() string {
 	return strings.TrimPrefix(cfg.PathPrefix, "/")
