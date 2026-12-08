@@ -1,6 +1,7 @@
 package apigen
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"flag"
 	"fmt"
@@ -8,16 +9,20 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 type Note struct {
-	ID       string   `json:"id"`
-	Body     string   `json:"body"`
-	Pinned   bool     `json:"pinned"`
-	Tags     []string `json:"tags"`
-	EditedAt *int64   `json:"edited_at"`
+	ID     string   `json:"id"`
+	Body   string   `json:"body"`
+	Pinned bool     `json:"pinned"`
+	Tags   []string `json:"tags"`
+	// two int64 side by side get samples 2 apart above 2^53, which a float64 reads as one number in Note's sample
+	CreatedAt int64  `json:"created_at"`
+	Revision  int64  `json:"revision"`
+	EditedAt  *int64 `json:"edited_at"`
 }
 
 type Shelf struct {
@@ -140,24 +145,34 @@ func TestFilesAreWrittenForSwiftAndForKotlinOnlyWhenItsPathsAreGiven(t *testing.
 	}
 }
 
-// faultsOf finds a value two fields share, or an empty list, in one sample.
-func faultsOf(v any, path string, seen map[any]string) []string {
+// faultsOf finds a value two fields share, or an empty list, in one sample. A number is told by its text, as a lossy
+// reader would not: 2^53+3 and 2^53+5 are one float64.
+func faultsOf(v jsontext.Value, path string, seen map[string]string) []string {
 	var faults []string
-	switch v := v.(type) {
-	case string, float64:
-		if other, ok := seen[v]; ok {
-			faults = append(faults, fmt.Sprintf("%s has the value of %s, %v", path, other, v))
+	switch v.Kind() {
+	case jsontext.KindString, jsontext.KindNumber:
+		key := string(v)
+		if other, ok := seen[key]; ok {
+			faults = append(faults, fmt.Sprintf("%s has the value of %s, %s", path, other, v))
 		}
-		seen[v] = path
-	case []any:
-		if len(v) == 0 {
+		seen[key] = path
+	case jsontext.KindBeginArray:
+		var list []jsontext.Value
+		if err := jsonv2.Unmarshal(v, &list); err != nil {
+			return []string{fmt.Sprintf("%s: %v", path, err)}
+		}
+		if len(list) == 0 {
 			faults = append(faults, path+" is an empty list")
 		}
-		for i, e := range v {
+		for i, e := range list {
 			faults = append(faults, faultsOf(e, fmt.Sprintf("%s[%d]", path, i), seen)...)
 		}
-	case map[string]any:
-		for k, e := range v {
+	case jsontext.KindBeginObject:
+		var object map[string]jsontext.Value
+		if err := jsonv2.Unmarshal(v, &object); err != nil {
+			return []string{fmt.Sprintf("%s: %v", path, err)}
+		}
+		for k, e := range object {
 			faults = append(faults, faultsOf(e, path+"."+k, seen)...)
 		}
 	}
@@ -167,7 +182,7 @@ func faultsOf(v any, path string, seen map[any]string) []string {
 func TestEveryTypesSampleSetsEachFieldToAValueOfItsOwn(t *testing.T) {
 	t.Parallel()
 	cfg := swiftOnly()
-	var samples map[string]any
+	var samples map[string]map[string]jsontext.Value
 	if err := jsonv2.Unmarshal(generate(t, cfg)[cfg.Fixture], &samples); err != nil {
 		t.Fatalf("the fixture does not decode: %v", err)
 	}
@@ -176,18 +191,22 @@ func TestEveryTypesSampleSetsEachFieldToAValueOfItsOwn(t *testing.T) {
 		t.Errorf("the fixture has %d samples, want one for each of the %d types", len(samples), len(types))
 	}
 	for _, typ := range types {
-		sample, ok := samples[typ.Name()].(map[string]any)
+		sample, ok := samples[typ.Name()]
 		if !ok {
 			t.Errorf("the fixture has no sample of %s", typ.Name())
 			continue
 		}
+		seen := map[string]string{}
 		for i := range typ.NumField() {
-			if _, ok := sample[wireName(typ.Field(i))]; !ok {
-				t.Errorf("the fixture's %s sets no %s", typ.Name(), wireName(typ.Field(i)))
+			wire := wireName(typ.Field(i))
+			value, ok := sample[wire]
+			if !ok {
+				t.Errorf("the fixture's %s sets no %s", typ.Name(), wire)
+				continue
 			}
-		}
-		for _, fault := range faultsOf(sample, typ.Name(), map[any]string{}) {
-			t.Errorf("the fixture's %s: %s", typ.Name(), fault)
+			for _, fault := range faultsOf(value, typ.Name()+"."+wire, seen) {
+				t.Errorf("the fixture's %s: %s", typ.Name(), fault)
+			}
 		}
 	}
 }
@@ -237,11 +256,20 @@ func TestTheAppsTestsRoundTripAndReadDefaultsOfEveryType(t *testing.T) {
 	cfg := withKotlin()
 	files := generate(t, cfg)
 	swiftTest, kotlinTest := string(files[cfg.Swift.TestFile]), string(files[cfg.Kotlin.TestFile])
+	var fixture map[string]jsontext.Value
+	if err := jsonv2.Unmarshal(files[cfg.Fixture], &fixture); err != nil {
+		t.Fatalf("the fixture does not decode: %v", err)
+	}
 	types := wireTypes(cfg)
 	for _, typ := range types {
 		n := typ.Name()
+		// the Swift test judges by Go's text of the sample, compact as JSONEncoder writes it with sorted keys
+		goText := fixture[n].Clone()
+		if err := goText.Compact(); err != nil {
+			t.Fatal(err)
+		}
 		for _, want := range []string{
-			fmt.Sprintf("try #expect(roundTripped(API.%s.self, sample(%q)) == sample(%q), %q)\n", n, n, n, n),
+			"try #expect(roundTripped(API." + n + ".self, #\"" + string(goText) + "\"#) == #\"" + string(goText) + "\"#, " + strconv.Quote(n) + ")\n",
 			fmt.Sprintf("try #expect(decoded(API.%s.self, json) == API.%s(), \"%s from \\(json)\")\n", n, n, n),
 		} {
 			if !strings.Contains(swiftTest, want) {
@@ -483,8 +511,81 @@ func TestANumbersSampleIsOneALossyReaderWouldChange(t *testing.T) {
 		}
 		at = n
 		fraction, ok := sample(reflect.TypeFor[float64](), "x", &at).(float64)
-		if !ok || float64(float32(fraction)) == fraction {
-			t.Errorf("the float64 sample %v (after %d fields) survives a float32", fraction, n)
+		// a float32 that reads it writes the shortest text of its own value, which must not be the sample's text
+		if short := strconv.FormatFloat(float64(float32(fraction)), 'g', -1, 32); !ok || short == strconv.FormatFloat(fraction, 'g', -1, 64) {
+			t.Errorf("the float64 sample %v (after %d fields) is written %s by a float32 too", fraction, n, short)
 		}
+	}
+}
+
+// lossyMillis reads its number through a float64, as a reader that rounds above 2^53 does.
+type lossyMillis int64
+
+func (m *lossyMillis) UnmarshalJSON(text []byte) error {
+	var f float64
+	err := jsonv2.Unmarshal(text, &f)
+	*m = lossyMillis(f)
+	return err
+}
+
+type Clock struct {
+	At lossyMillis `json:"at"`
+}
+
+// Every adopter's Stale and Write check, by Generate, that Go reads each sample back number for number.
+func TestGenerateRefusesASampleGoReadsBackChanged(t *testing.T) {
+	t.Parallel()
+	cfg := swiftOnly()
+	cfg.Types = []reflect.Type{reflect.TypeFor[Clock]()}
+	want := `apigen: Go reads Clock's sample back as {"at":9007199254740996}, want {"at":9007199254740997}`
+	if got := errorOf(cfg); got != want {
+		t.Errorf("Generate with a lossy reader: error %q, want %q", got, want)
+	}
+	if _, err := Stale(cfg, t.TempDir()); err == nil || err.Error() != want {
+		t.Errorf("Stale with a lossy reader: error %v, want %q", err, want)
+	}
+}
+
+func TestASwiftRawStringOutlastsEveryQuoteAndHashInIt(t *testing.T) {
+	t.Parallel()
+	for s, want := range map[string]string{
+		`{"a":1}`:   `#"{"a":1}"#`,
+		`{"#a":1}`:  `##"{"#a":1}"##`,
+		`{"##a":1}`: `###"{"##a":1}"###`,
+	} {
+		if got := swiftRawString(s); got != want {
+			t.Errorf("swiftRawString(%s) = %s, want %s", s, got, want)
+		}
+	}
+}
+
+// proof is the module's own types generated into the projects under proof/, whose tests proof.sh runs with Swift and
+// Kotlin.
+func proof() Config {
+	cfg := swiftOnly()
+	cfg.Fixture = "proof/wire.json"
+	cfg.Swift = Swift{File: "proof/swift/Sources/App/API.swift", TestFile: "proof/swift/Tests/AppTests/APIWireTests.swift", Module: "App"}
+	cfg.Kotlin = Kotlin{
+		File:      "proof/kotlin/src/main/kotlin/app/api/Api.kt",
+		TestFile:  "proof/kotlin/src/test/kotlin/app/api/ApiWireTest.kt",
+		Package:   "app.api",
+		ModuleDir: "proof/kotlin",
+	}
+	return cfg
+}
+
+func TestTheProofProjectsHoldWhatGenerateWritesNow(t *testing.T) {
+	t.Parallel()
+	if *update {
+		if err := Write(proof(), "."); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale, err := Stale(proof(), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range stale {
+		t.Errorf("%s is stale: go test -update rewrites it", path)
 	}
 }

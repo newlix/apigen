@@ -46,7 +46,7 @@ class ApiWireTest {
   /** A key the server dropped or never sent, a null, and a key this build does not know. */
   @Test
   fun everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() {
-    for (json in listOf("{}", "{\"id\":null,\"body\":null,\"pinned\":null,\"tags\":null,\"edited_at\":null}", unknownKey)) {
+    for (json in listOf("{}", "{\"id\":null,\"body\":null,\"pinned\":null,\"tags\":null,\"created_at\":null,\"revision\":null,\"edited_at\":null}", unknownKey)) {
       assertEquals("Note from $json", Note(), decoded(Note.serializer(), json))
     }
     for (json in listOf("{}", "{\"note\":null,\"shelf\":null}", unknownKey)) {

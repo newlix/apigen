@@ -7,6 +7,7 @@ package apigen
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -74,8 +75,8 @@ type Kotlin struct {
 
 // Generate returns every generated file by its path. The error names what it cannot write: an incomplete Config, a
 // field the apps cannot read (no JSON name, a map, an interface, an int that is not int64, an unnamed struct), two
-// types of one name, a Get method whose Input has fields, and a Get method in a Config with Kotlin (no Android app has
-// called one: its transport's shape is decided when one does).
+// types of one name, a type whose sample Go reads back changed, a Get method whose Input has fields, and a Get method
+// in a Config with Kotlin (no Android app has called one: its transport's shape is decided when one does).
 func Generate(cfg Config) (map[string][]byte, error) {
 	if cfg.Swift.File == "" || cfg.Swift.TestFile == "" || cfg.Swift.Module == "" || cfg.Fixture == "" {
 		return nil, errors.New("apigen: Swift.File, Swift.TestFile, Swift.Module and Fixture are required")
@@ -99,7 +100,11 @@ func Generate(cfg Config) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := generator{cfg: cfg, structs: structs}
+	samples, err := checkedSamples(structs)
+	if err != nil {
+		return nil, err
+	}
+	g := generator{cfg: cfg, structs: structs, samples: samples}
 	fixture, err := g.fixture()
 	if err != nil {
 		return nil, err
@@ -183,6 +188,7 @@ func (cfg Config) hasGet() bool {
 type generator struct {
 	cfg     Config
 	structs []structType
+	samples map[string]jsontext.Value
 }
 
 type field struct {

@@ -10,6 +10,8 @@ enum API {
         var body: String = ""
         var pinned: Bool = false
         var tags: [String] = []
+        var createdAt: Int64 = 0
+        var revision: Int64 = 0
         var editedAt: Int64? = nil
 
         enum CodingKeys: String, CodingKey {
@@ -17,6 +19,8 @@ enum API {
             case body = "body"
             case pinned = "pinned"
             case tags = "tags"
+            case createdAt = "created_at"
+            case revision = "revision"
             case editedAt = "edited_at"
         }
     }
@@ -92,6 +96,8 @@ extension API.Note {
             body: c.decodeIfPresent(String.self, forKey: .body) ?? "",
             pinned: c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false,
             tags: c.decodeIfPresent([String].self, forKey: .tags) ?? [],
+            createdAt: c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0,
+            revision: c.decodeIfPresent(Int64.self, forKey: .revision) ?? 0,
             editedAt: c.decodeIfPresent(Int64.self, forKey: .editedAt)
         )
     }

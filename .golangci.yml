@@ -91,6 +91,10 @@ linters:
       - path: _test\.go$
         linters: [forbidigo]
         text: package main alone
+      # the test's JSON walker looks only at the kinds a sample's fields can repeat or leave empty
+      - path: _test\.go$
+        linters: [exhaustive]
+        text: jsontext\.Kind
       # a function literal taking a *testing.T is a table's row or a subtest's body
       - linters: [thelper]
         source: (^|[^A-Za-z0-9_] ?)func\(

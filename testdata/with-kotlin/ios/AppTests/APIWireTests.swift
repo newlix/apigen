@@ -4,15 +4,10 @@ import Foundation
 import Testing
 @testable import App
 
-/// Every wire type decodes its sample in api/testdata/wire.json and
+/// Every wire type decodes its sample, as in api/testdata/wire.json, and
 /// encodes back to the same JSON: the names and types match Go's.
 struct APIWireTests {
     private static let unknownKey = #"{"zz_key_this_build_does_not_know":1}"#
-
-    /// The sample of the wire type called name in the fixture file.
-    private func sample(_ name: String) throws -> NSDictionary {
-        try #require(try samples()[name] as? NSDictionary, "the fixture has an object for \(name)")
-    }
 
     /// read each time, not a stored static: [String: Any] is not Sendable under Swift 6.
     private func samples() throws -> [String: Any] {
@@ -22,33 +17,35 @@ struct APIWireTests {
         return try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any], "\(url.path) holds a JSON object")
     }
 
-    /// The sample decoded as T and encoded back.
-    private func roundTripped<T: Codable>(_: T.Type, _ sample: NSDictionary) throws -> NSDictionary {
-        let data = try JSONSerialization.data(withJSONObject: sample)
-        let encoded = try JSONEncoder().encode(JSONDecoder().decode(T.self, from: data))
-        return try #require(try JSONSerialization.jsonObject(with: encoded) as? NSDictionary, "\(T.self) encodes an object")
+    /// The JSON decoded as T and encoded back, its keys sorted.
+    private func roundTripped<T: Codable>(_: T.Type, _ json: String) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try String(decoding: encoder.encode(decoded(T.self, json)), as: UTF8.self)
     }
 
     private func decoded<T: Codable>(_: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
+    /// Each sample, as Go writes it, encodes back to the same text, every
+    /// number digit for digit: a reader that rounds writes other digits.
     @Test func everyTypeRoundTripsItsSample() throws {
-        try #expect(roundTripped(API.Note.self, sample("Note")) == sample("Note"), "Note")
-        try #expect(roundTripped(API.PutNoteInput.self, sample("PutNoteInput")) == sample("PutNoteInput"), "PutNoteInput")
-        try #expect(roundTripped(API.Shelf.self, sample("Shelf")) == sample("Shelf"), "Shelf")
-        try #expect(roundTripped(API.PutNoteOutput.self, sample("PutNoteOutput")) == sample("PutNoteOutput"), "PutNoteOutput")
-        try #expect(roundTripped(API.ListShelvesInput.self, sample("ListShelvesInput")) == sample("ListShelvesInput"), "ListShelvesInput")
-        try #expect(roundTripped(API.ListShelvesOutput.self, sample("ListShelvesOutput")) == sample("ListShelvesOutput"), "ListShelvesOutput")
-        try #expect(roundTripped(API.Extra.self, sample("Extra")) == sample("Extra"), "Extra")
-        try #expect(roundTripped(API.ErrorBody.self, sample("ErrorBody")) == sample("ErrorBody"), "ErrorBody")
+        try #expect(roundTripped(API.Note.self, #"{"body":"Note.body","created_at":9007199254741007,"edited_at":9007199254741013,"id":"Note.id","pinned":true,"revision":9007199254741009,"tags":["Note.tags[0]"]}"#) == #"{"body":"Note.body","created_at":9007199254741007,"edited_at":9007199254741013,"id":"Note.id","pinned":true,"revision":9007199254741009,"tags":["Note.tags[0]"]}"#, "Note")
+        try #expect(roundTripped(API.PutNoteInput.self, #"{"note":{"body":"PutNoteInput.note.body","created_at":9007199254741009,"edited_at":9007199254741015,"id":"PutNoteInput.note.id","pinned":true,"revision":9007199254741011,"tags":["PutNoteInput.note.tags[0]"]},"shelf":"PutNoteInput.shelf"}"#) == #"{"note":{"body":"PutNoteInput.note.body","created_at":9007199254741009,"edited_at":9007199254741015,"id":"PutNoteInput.note.id","pinned":true,"revision":9007199254741011,"tags":["PutNoteInput.note.tags[0]"]},"shelf":"PutNoteInput.shelf"}"#, "PutNoteInput")
+        try #expect(roundTripped(API.Shelf.self, #"{"name":"Shelf.name","notes":[{"body":"Shelf.notes[0].body","created_at":9007199254741013,"edited_at":9007199254741019,"id":"Shelf.notes[0].id","pinned":true,"revision":9007199254741015,"tags":["Shelf.notes[0].tags[0]"]}],"rows":[[{"body":"Shelf.rows[0][0].body","created_at":9007199254741039,"edited_at":9007199254741045,"id":"Shelf.rows[0][0].id","pinned":true,"revision":9007199254741041,"tags":["Shelf.rows[0][0].tags[0]"]}]],"top":{"body":"Shelf.top.body","created_at":9007199254741063,"edited_at":9007199254741069,"id":"Shelf.top.id","pinned":true,"revision":9007199254741065,"tags":["Shelf.top.tags[0]"]},"weight":27.333333333333332}"#) == #"{"name":"Shelf.name","notes":[{"body":"Shelf.notes[0].body","created_at":9007199254741013,"edited_at":9007199254741019,"id":"Shelf.notes[0].id","pinned":true,"revision":9007199254741015,"tags":["Shelf.notes[0].tags[0]"]}],"rows":[[{"body":"Shelf.rows[0][0].body","created_at":9007199254741039,"edited_at":9007199254741045,"id":"Shelf.rows[0][0].id","pinned":true,"revision":9007199254741041,"tags":["Shelf.rows[0][0].tags[0]"]}]],"top":{"body":"Shelf.top.body","created_at":9007199254741063,"edited_at":9007199254741069,"id":"Shelf.top.id","pinned":true,"revision":9007199254741065,"tags":["Shelf.top.tags[0]"]},"weight":27.333333333333332}"#, "Shelf")
+        try #expect(roundTripped(API.PutNoteOutput.self, #"{"shelf":{"name":"PutNoteOutput.shelf.name","notes":[{"body":"PutNoteOutput.shelf.notes[0].body","created_at":9007199254741015,"edited_at":9007199254741021,"id":"PutNoteOutput.shelf.notes[0].id","pinned":true,"revision":9007199254741017,"tags":["PutNoteOutput.shelf.notes[0].tags[0]"]}],"rows":[[{"body":"PutNoteOutput.shelf.rows[0][0].body","created_at":9007199254741041,"edited_at":9007199254741047,"id":"PutNoteOutput.shelf.rows[0][0].id","pinned":true,"revision":9007199254741043,"tags":["PutNoteOutput.shelf.rows[0][0].tags[0]"]}]],"top":{"body":"PutNoteOutput.shelf.top.body","created_at":9007199254741065,"edited_at":9007199254741071,"id":"PutNoteOutput.shelf.top.id","pinned":true,"revision":9007199254741067,"tags":["PutNoteOutput.shelf.top.tags[0]"]},"weight":28.333333333333332}}"#) == #"{"shelf":{"name":"PutNoteOutput.shelf.name","notes":[{"body":"PutNoteOutput.shelf.notes[0].body","created_at":9007199254741015,"edited_at":9007199254741021,"id":"PutNoteOutput.shelf.notes[0].id","pinned":true,"revision":9007199254741017,"tags":["PutNoteOutput.shelf.notes[0].tags[0]"]}],"rows":[[{"body":"PutNoteOutput.shelf.rows[0][0].body","created_at":9007199254741041,"edited_at":9007199254741047,"id":"PutNoteOutput.shelf.rows[0][0].id","pinned":true,"revision":9007199254741043,"tags":["PutNoteOutput.shelf.rows[0][0].tags[0]"]}]],"top":{"body":"PutNoteOutput.shelf.top.body","created_at":9007199254741065,"edited_at":9007199254741071,"id":"PutNoteOutput.shelf.top.id","pinned":true,"revision":9007199254741067,"tags":["PutNoteOutput.shelf.top.tags[0]"]},"weight":28.333333333333332}}"#, "PutNoteOutput")
+        try #expect(roundTripped(API.ListShelvesInput.self, #"{}"#) == #"{}"#, "ListShelvesInput")
+        try #expect(roundTripped(API.ListShelvesOutput.self, #"{"shelves":[{"name":"ListShelvesOutput.shelves[0].name","notes":[{"body":"ListShelvesOutput.shelves[0].notes[0].body","created_at":9007199254741017,"edited_at":9007199254741023,"id":"ListShelvesOutput.shelves[0].notes[0].id","pinned":true,"revision":9007199254741019,"tags":["ListShelvesOutput.shelves[0].notes[0].tags[0]"]}],"rows":[[{"body":"ListShelvesOutput.shelves[0].rows[0][0].body","created_at":9007199254741043,"edited_at":9007199254741049,"id":"ListShelvesOutput.shelves[0].rows[0][0].id","pinned":true,"revision":9007199254741045,"tags":["ListShelvesOutput.shelves[0].rows[0][0].tags[0]"]}]],"top":{"body":"ListShelvesOutput.shelves[0].top.body","created_at":9007199254741067,"edited_at":9007199254741073,"id":"ListShelvesOutput.shelves[0].top.id","pinned":true,"revision":9007199254741069,"tags":["ListShelvesOutput.shelves[0].top.tags[0]"]},"weight":29.333333333333332}],"url_path":"ListShelvesOutput.url_path"}"#) == #"{"shelves":[{"name":"ListShelvesOutput.shelves[0].name","notes":[{"body":"ListShelvesOutput.shelves[0].notes[0].body","created_at":9007199254741017,"edited_at":9007199254741023,"id":"ListShelvesOutput.shelves[0].notes[0].id","pinned":true,"revision":9007199254741019,"tags":["ListShelvesOutput.shelves[0].notes[0].tags[0]"]}],"rows":[[{"body":"ListShelvesOutput.shelves[0].rows[0][0].body","created_at":9007199254741043,"edited_at":9007199254741049,"id":"ListShelvesOutput.shelves[0].rows[0][0].id","pinned":true,"revision":9007199254741045,"tags":["ListShelvesOutput.shelves[0].rows[0][0].tags[0]"]}]],"top":{"body":"ListShelvesOutput.shelves[0].top.body","created_at":9007199254741067,"edited_at":9007199254741073,"id":"ListShelvesOutput.shelves[0].top.id","pinned":true,"revision":9007199254741069,"tags":["ListShelvesOutput.shelves[0].top.tags[0]"]},"weight":29.333333333333332}],"url_path":"ListShelvesOutput.url_path"}"#, "ListShelvesOutput")
+        try #expect(roundTripped(API.Extra.self, #"{}"#) == #"{}"#, "Extra")
+        try #expect(roundTripped(API.ErrorBody.self, #"{"code":"ErrorBody.code","message":"ErrorBody.message"}"#) == #"{"code":"ErrorBody.code","message":"ErrorBody.message"}"#, "ErrorBody")
         try #expect(samples().count == 8)
     }
 
     /// A key the server dropped or never sent, a null, and a key this
     /// build does not know: each still decodes, as the defaults.
     @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {
-        for json in ["{}", #"{"id":null,"body":null,"pinned":null,"tags":null,"edited_at":null}"#, Self.unknownKey] {
+        for json in ["{}", #"{"id":null,"body":null,"pinned":null,"tags":null,"created_at":null,"revision":null,"edited_at":null}"#, Self.unknownKey] {
             try #expect(decoded(API.Note.self, json) == API.Note(), "Note from \(json)")
         }
         for json in ["{}", #"{"note":null,"shelf":null}"#, Self.unknownKey] {

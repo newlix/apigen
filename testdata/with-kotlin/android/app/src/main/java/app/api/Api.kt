@@ -23,6 +23,8 @@ data class Note(
     @SerialName("body") val body: String = "",
     @SerialName("pinned") val pinned: Boolean = false,
     @SerialName("tags") val tags: List<String> = emptyList(),
+    @SerialName("created_at") val createdAt: Long = 0L,
+    @SerialName("revision") val revision: Long = 0L,
     @SerialName("edited_at") val editedAt: Long? = null,
 )
 

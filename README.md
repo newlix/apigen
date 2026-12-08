@@ -38,6 +38,12 @@ The types may hold strings, bools, int64, float64, pointers, slices and named st
 each struct's name its own. `Generate` returns an error naming the type and field for any other shape, and for a Get
 method whose input has fields or that sits in a Config with Kotlin; `Write` and `Stale` return it too.
 
+## Precision
+
+The samples' numbers change if read as a narrower type (an odd int64 above 2^53, a float64 a third past an integer),
+and every language compares their digits: `Generate`, so `Write` and `Stale`, refuses a type whose sample Go reads
+back changed, and the generated Swift and Kotlin tests fail on an app that reads one lossily.
+
 ## Use
 
 ```go
@@ -60,12 +66,21 @@ func TestTheAppsWireCodeIsGeneratedFromAPI(t *testing.T) {
 }
 ```
 
+## Tests in every language
+
+`./proof.sh [mac-ssh-host]` runs `go test`, then the generated wire tests of this module's own types: `swift test` in
+`proof/swift` (here on macOS, else on the Mac given) and `./gradlew test` in `proof/kotlin`, each on a temporary copy.
+It prints each language as proven or NOT PROVEN, never proven for one that did not run, and exits non-zero unless all
+three ran and passed. `go test -update` rewrites the generated files under `proof/`, and `go test` fails while they are
+stale.
+
 ## Gate
 
 ```
 go tool -modfile=golangci.mod golangci-lint fmt --diff
 go tool -modfile=golangci.mod golangci-lint run ./...
 go test -count=1 ./...
+./proof.sh <mac-ssh-host>
 ```
 
 The linter's requirements are in `golangci.mod`, so a module that requires this one does not take them on.

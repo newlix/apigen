@@ -150,15 +150,10 @@ import Foundation
 import Testing
 @testable import %s
 
-/// Every wire type decodes its sample in %s and
+/// Every wire type decodes its sample, as in %s, and
 /// encodes back to the same JSON: the names and types match Go's.
 struct APIWireTests {
     private static let unknownKey = #"{"zz_key_this_build_does_not_know":1}"#
-
-    /// The sample of the wire type called name in the fixture file.
-    private func sample(_ name: String) throws -> NSDictionary {
-        try #require(try samples()[name] as? NSDictionary, "the fixture has an object for \(name)")
-    }
 
     /// read each time, not a stored static: [String: Any] is not Sendable under Swift 6.
     private func samples() throws -> [String: Any] {
@@ -169,21 +164,24 @@ struct APIWireTests {
     }
 `, g.cfg.Swift.Module, g.cfg.Fixture, strings.Repeat(".deletingLastPathComponent()", climb(g.cfg.Swift.TestFile)), g.cfg.Fixture)
 	b.WriteString(`
-    /// The sample decoded as T and encoded back.
-    private func roundTripped<T: Codable>(_: T.Type, _ sample: NSDictionary) throws -> NSDictionary {
-        let data = try JSONSerialization.data(withJSONObject: sample)
-        let encoded = try JSONEncoder().encode(JSONDecoder().decode(T.self, from: data))
-        return try #require(try JSONSerialization.jsonObject(with: encoded) as? NSDictionary, "\(T.self) encodes an object")
+    /// The JSON decoded as T and encoded back, its keys sorted.
+    private func roundTripped<T: Codable>(_: T.Type, _ json: String) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try String(decoding: encoder.encode(decoded(T.self, json)), as: UTF8.self)
     }
 
     private func decoded<T: Codable>(_: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
+    /// Each sample, as Go writes it, encodes back to the same text, every
+    /// number digit for digit: a reader that rounds writes other digits.
     @Test func everyTypeRoundTripsItsSample() throws {
 `)
 	for _, s := range g.structs {
-		fmt.Fprintf(&b, "        try #expect(roundTripped(API.%s.self, sample(%q)) == sample(%q), %q)\n", s.name, s.name, s.name, s.name)
+		text := swiftRawString(string(g.samples[s.name]))
+		fmt.Fprintf(&b, "        try #expect(roundTripped(API.%s.self, %s) == %s, %q)\n", s.name, text, text, s.name)
 	}
 	fmt.Fprintf(&b, "        try #expect(samples().count == %d)\n    }\n", len(g.structs))
 	b.WriteString(`
@@ -192,8 +190,17 @@ struct APIWireTests {
     @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {
 `)
 	for _, s := range g.structs {
-		fmt.Fprintf(&b, "        for json in [\"{}\", #\"%s\"#, Self.unknownKey] {\n            try #expect(decoded(API.%s.self, json) == API.%s(), \"%s from \\(json)\")\n        }\n", nullObject(s), s.name, s.name, s.name)
+		fmt.Fprintf(&b, "        for json in [\"{}\", %s, Self.unknownKey] {\n            try #expect(decoded(API.%s.self, json) == API.%s(), \"%s from \\(json)\")\n        }\n", swiftRawString(nullObject(s)), s.name, s.name, s.name)
 	}
 	b.WriteString("    }\n}\n")
 	return b.Bytes()
+}
+
+// swiftRawString is s as a Swift raw string literal, with one more # than any run of them after a quote in s.
+func swiftRawString(s string) string {
+	hashes := "#"
+	for strings.Contains(s, `"`+hashes) {
+		hashes += "#"
+	}
+	return hashes + `"` + s + `"` + hashes
 }

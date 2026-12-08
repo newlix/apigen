@@ -12,9 +12,11 @@
         "notes": [
           {
             "body": "ListShelvesOutput.shelves[0].notes[0].body",
-            "edited_at": 9007199254741019,
+            "created_at": 9007199254741017,
+            "edited_at": 9007199254741023,
             "id": "ListShelvesOutput.shelves[0].notes[0].id",
             "pinned": true,
+            "revision": 9007199254741019,
             "tags": [
               "ListShelvesOutput.shelves[0].notes[0].tags[0]"
             ]
@@ -24,9 +26,11 @@
           [
             {
               "body": "ListShelvesOutput.shelves[0].rows[0][0].body",
-              "edited_at": 9007199254741041,
+              "created_at": 9007199254741043,
+              "edited_at": 9007199254741049,
               "id": "ListShelvesOutput.shelves[0].rows[0][0].id",
               "pinned": true,
+              "revision": 9007199254741045,
               "tags": [
                 "ListShelvesOutput.shelves[0].rows[0][0].tags[0]"
               ]
@@ -35,23 +39,27 @@
         ],
         "top": {
           "body": "ListShelvesOutput.shelves[0].top.body",
-          "edited_at": 9007199254741061,
+          "created_at": 9007199254741067,
+          "edited_at": 9007199254741073,
           "id": "ListShelvesOutput.shelves[0].top.id",
           "pinned": true,
+          "revision": 9007199254741069,
           "tags": [
             "ListShelvesOutput.shelves[0].top.tags[0]"
           ]
         },
-        "weight": 25.1
+        "weight": 29.333333333333332
       }
     ],
     "url_path": "ListShelvesOutput.url_path"
   },
   "Note": {
     "body": "Note.body",
-    "edited_at": 9007199254741009,
+    "created_at": 9007199254741007,
+    "edited_at": 9007199254741013,
     "id": "Note.id",
     "pinned": true,
+    "revision": 9007199254741009,
     "tags": [
       "Note.tags[0]"
     ]
@@ -59,9 +67,11 @@
   "PutNoteInput": {
     "note": {
       "body": "PutNoteInput.note.body",
-      "edited_at": 9007199254741011,
+      "created_at": 9007199254741009,
+      "edited_at": 9007199254741015,
       "id": "PutNoteInput.note.id",
       "pinned": true,
+      "revision": 9007199254741011,
       "tags": [
         "PutNoteInput.note.tags[0]"
       ]
@@ -74,9 +84,11 @@
       "notes": [
         {
           "body": "PutNoteOutput.shelf.notes[0].body",
-          "edited_at": 9007199254741017,
+          "created_at": 9007199254741015,
+          "edited_at": 9007199254741021,
           "id": "PutNoteOutput.shelf.notes[0].id",
           "pinned": true,
+          "revision": 9007199254741017,
           "tags": [
             "PutNoteOutput.shelf.notes[0].tags[0]"
           ]
@@ -86,9 +98,11 @@
         [
           {
             "body": "PutNoteOutput.shelf.rows[0][0].body",
-            "edited_at": 9007199254741039,
+            "created_at": 9007199254741041,
+            "edited_at": 9007199254741047,
             "id": "PutNoteOutput.shelf.rows[0][0].id",
             "pinned": true,
+            "revision": 9007199254741043,
             "tags": [
               "PutNoteOutput.shelf.rows[0][0].tags[0]"
             ]
@@ -97,14 +111,16 @@
       ],
       "top": {
         "body": "PutNoteOutput.shelf.top.body",
-        "edited_at": 9007199254741059,
+        "created_at": 9007199254741065,
+        "edited_at": 9007199254741071,
         "id": "PutNoteOutput.shelf.top.id",
         "pinned": true,
+        "revision": 9007199254741067,
         "tags": [
           "PutNoteOutput.shelf.top.tags[0]"
         ]
       },
-      "weight": 24.1
+      "weight": 28.333333333333332
     }
   },
   "Shelf": {
@@ -112,9 +128,11 @@
     "notes": [
       {
         "body": "Shelf.notes[0].body",
-        "edited_at": 9007199254741015,
+        "created_at": 9007199254741013,
+        "edited_at": 9007199254741019,
         "id": "Shelf.notes[0].id",
         "pinned": true,
+        "revision": 9007199254741015,
         "tags": [
           "Shelf.notes[0].tags[0]"
         ]
@@ -124,9 +142,11 @@
       [
         {
           "body": "Shelf.rows[0][0].body",
-          "edited_at": 9007199254741037,
+          "created_at": 9007199254741039,
+          "edited_at": 9007199254741045,
           "id": "Shelf.rows[0][0].id",
           "pinned": true,
+          "revision": 9007199254741041,
           "tags": [
             "Shelf.rows[0][0].tags[0]"
           ]
@@ -135,13 +155,15 @@
     ],
     "top": {
       "body": "Shelf.top.body",
-      "edited_at": 9007199254741057,
+      "created_at": 9007199254741063,
+      "edited_at": 9007199254741069,
       "id": "Shelf.top.id",
       "pinned": true,
+      "revision": 9007199254741065,
       "tags": [
         "Shelf.top.tags[0]"
       ]
     },
-    "weight": 23.1
+    "weight": 27.333333333333332
   }
 }
