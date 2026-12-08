@@ -68,6 +68,8 @@ linters:
           deny:
             - pkg: os/exec
               desc: the generator runs no program
+            - pkg: encoding/json$
+              desc: apigen reads and writes JSON with encoding/json/v2 and encoding/json/jsontext
     forbidigo:
       analyze-types: true
       forbid:
