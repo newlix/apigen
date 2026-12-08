@@ -16,9 +16,11 @@ func sample(t reflect.Type, path string, n *int) any {
 	case reflect.Bool:
 		return true
 	case reflect.Int64:
-		return int64(1_000_000_000 + *n)
+		// odd and above 2^53: a reader that takes numbers as float64 returns its neighbor
+		return int64(1<<53 + 1 + 2**n)
 	case reflect.Float64:
-		return float64(*n) + 0.5
+		// a float32 cannot hold it
+		return float64(*n) + 0.1
 	case reflect.Slice:
 		return []any{sample(t.Elem(), path+"[0]", n)}
 	case reflect.Pointer:

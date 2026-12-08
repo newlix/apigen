@@ -12,7 +12,7 @@
         "notes": [
           {
             "body": "ListShelvesOutput.shelves[0].notes[0].body",
-            "edited_at": 1000000013,
+            "edited_at": 9007199254741019,
             "id": "ListShelvesOutput.shelves[0].notes[0].id",
             "pinned": true,
             "tags": [
@@ -24,7 +24,7 @@
           [
             {
               "body": "ListShelvesOutput.shelves[0].rows[0][0].body",
-              "edited_at": 1000000024,
+              "edited_at": 9007199254741041,
               "id": "ListShelvesOutput.shelves[0].rows[0][0].id",
               "pinned": true,
               "tags": [
@@ -35,21 +35,21 @@
         ],
         "top": {
           "body": "ListShelvesOutput.shelves[0].top.body",
-          "edited_at": 1000000034,
+          "edited_at": 9007199254741061,
           "id": "ListShelvesOutput.shelves[0].top.id",
           "pinned": true,
           "tags": [
             "ListShelvesOutput.shelves[0].top.tags[0]"
           ]
         },
-        "weight": 25.5
+        "weight": 25.1
       }
     ],
     "url_path": "ListShelvesOutput.url_path"
   },
   "Note": {
     "body": "Note.body",
-    "edited_at": 1000000008,
+    "edited_at": 9007199254741009,
     "id": "Note.id",
     "pinned": true,
     "tags": [
@@ -59,7 +59,7 @@
   "PutNoteInput": {
     "note": {
       "body": "PutNoteInput.note.body",
-      "edited_at": 1000000009,
+      "edited_at": 9007199254741011,
       "id": "PutNoteInput.note.id",
       "pinned": true,
       "tags": [
@@ -74,7 +74,7 @@
       "notes": [
         {
           "body": "PutNoteOutput.shelf.notes[0].body",
-          "edited_at": 1000000012,
+          "edited_at": 9007199254741017,
           "id": "PutNoteOutput.shelf.notes[0].id",
           "pinned": true,
           "tags": [
@@ -86,7 +86,7 @@
         [
           {
             "body": "PutNoteOutput.shelf.rows[0][0].body",
-            "edited_at": 1000000023,
+            "edited_at": 9007199254741039,
             "id": "PutNoteOutput.shelf.rows[0][0].id",
             "pinned": true,
             "tags": [
@@ -97,14 +97,14 @@
       ],
       "top": {
         "body": "PutNoteOutput.shelf.top.body",
-        "edited_at": 1000000033,
+        "edited_at": 9007199254741059,
         "id": "PutNoteOutput.shelf.top.id",
         "pinned": true,
         "tags": [
           "PutNoteOutput.shelf.top.tags[0]"
         ]
       },
-      "weight": 24.5
+      "weight": 24.1
     }
   },
   "Shelf": {
@@ -112,7 +112,7 @@
     "notes": [
       {
         "body": "Shelf.notes[0].body",
-        "edited_at": 1000000011,
+        "edited_at": 9007199254741015,
         "id": "Shelf.notes[0].id",
         "pinned": true,
         "tags": [
@@ -124,7 +124,7 @@
       [
         {
           "body": "Shelf.rows[0][0].body",
-          "edited_at": 1000000022,
+          "edited_at": 9007199254741037,
           "id": "Shelf.rows[0][0].id",
           "pinned": true,
           "tags": [
@@ -135,13 +135,13 @@
     ],
     "top": {
       "body": "Shelf.top.body",
-      "edited_at": 1000000032,
+      "edited_at": 9007199254741057,
       "id": "Shelf.top.id",
       "pinned": true,
       "tags": [
         "Shelf.top.tags[0]"
       ]
     },
-    "weight": 23.5
+    "weight": 23.1
   }
 }

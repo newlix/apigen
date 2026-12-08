@@ -472,3 +472,19 @@ func TestAPropertyLowersGosLeadingInitialism(t *testing.T) {
 		}
 	}
 }
+
+func TestANumbersSampleIsOneALossyReaderWouldChange(t *testing.T) {
+	t.Parallel()
+	for n := range 50 {
+		at := n
+		whole, ok := sample(reflect.TypeFor[int64](), "x", &at).(int64)
+		if !ok || int64(float64(whole)) == whole {
+			t.Errorf("the int64 sample %d (after %d fields) survives a float64: a reader that loses its last digits would pass", whole, n)
+		}
+		at = n
+		fraction, ok := sample(reflect.TypeFor[float64](), "x", &at).(float64)
+		if !ok || float64(float32(fraction)) == fraction {
+			t.Errorf("the float64 sample %v (after %d fields) survives a float32", fraction, n)
+		}
+	}
+}
