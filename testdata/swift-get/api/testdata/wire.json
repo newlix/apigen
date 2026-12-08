@@ -1,0 +1,147 @@
+{
+  "ErrorBody": {
+    "code": "ErrorBody.code",
+    "message": "ErrorBody.message"
+  },
+  "Extra": {},
+  "ListShelvesInput": {},
+  "ListShelvesOutput": {
+    "shelves": [
+      {
+        "name": "ListShelvesOutput.shelves[0].name",
+        "notes": [
+          {
+            "body": "ListShelvesOutput.shelves[0].notes[0].body",
+            "edited_at": 1000000013,
+            "id": "ListShelvesOutput.shelves[0].notes[0].id",
+            "pinned": true,
+            "tags": [
+              "ListShelvesOutput.shelves[0].notes[0].tags[0]"
+            ]
+          }
+        ],
+        "rows": [
+          [
+            {
+              "body": "ListShelvesOutput.shelves[0].rows[0][0].body",
+              "edited_at": 1000000024,
+              "id": "ListShelvesOutput.shelves[0].rows[0][0].id",
+              "pinned": true,
+              "tags": [
+                "ListShelvesOutput.shelves[0].rows[0][0].tags[0]"
+              ]
+            }
+          ]
+        ],
+        "top": {
+          "body": "ListShelvesOutput.shelves[0].top.body",
+          "edited_at": 1000000034,
+          "id": "ListShelvesOutput.shelves[0].top.id",
+          "pinned": true,
+          "tags": [
+            "ListShelvesOutput.shelves[0].top.tags[0]"
+          ]
+        },
+        "weight": 25.5
+      }
+    ],
+    "url_path": "ListShelvesOutput.url_path"
+  },
+  "Note": {
+    "body": "Note.body",
+    "edited_at": 1000000008,
+    "id": "Note.id",
+    "pinned": true,
+    "tags": [
+      "Note.tags[0]"
+    ]
+  },
+  "PutNoteInput": {
+    "note": {
+      "body": "PutNoteInput.note.body",
+      "edited_at": 1000000009,
+      "id": "PutNoteInput.note.id",
+      "pinned": true,
+      "tags": [
+        "PutNoteInput.note.tags[0]"
+      ]
+    },
+    "shelf": "PutNoteInput.shelf"
+  },
+  "PutNoteOutput": {
+    "shelf": {
+      "name": "PutNoteOutput.shelf.name",
+      "notes": [
+        {
+          "body": "PutNoteOutput.shelf.notes[0].body",
+          "edited_at": 1000000012,
+          "id": "PutNoteOutput.shelf.notes[0].id",
+          "pinned": true,
+          "tags": [
+            "PutNoteOutput.shelf.notes[0].tags[0]"
+          ]
+        }
+      ],
+      "rows": [
+        [
+          {
+            "body": "PutNoteOutput.shelf.rows[0][0].body",
+            "edited_at": 1000000023,
+            "id": "PutNoteOutput.shelf.rows[0][0].id",
+            "pinned": true,
+            "tags": [
+              "PutNoteOutput.shelf.rows[0][0].tags[0]"
+            ]
+          }
+        ]
+      ],
+      "top": {
+        "body": "PutNoteOutput.shelf.top.body",
+        "edited_at": 1000000033,
+        "id": "PutNoteOutput.shelf.top.id",
+        "pinned": true,
+        "tags": [
+          "PutNoteOutput.shelf.top.tags[0]"
+        ]
+      },
+      "weight": 24.5
+    }
+  },
+  "Shelf": {
+    "name": "Shelf.name",
+    "notes": [
+      {
+        "body": "Shelf.notes[0].body",
+        "edited_at": 1000000011,
+        "id": "Shelf.notes[0].id",
+        "pinned": true,
+        "tags": [
+          "Shelf.notes[0].tags[0]"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        {
+          "body": "Shelf.rows[0][0].body",
+          "edited_at": 1000000022,
+          "id": "Shelf.rows[0][0].id",
+          "pinned": true,
+          "tags": [
+            "Shelf.rows[0][0].tags[0]"
+          ]
+        }
+      ]
+    ],
+    "top": {
+      "body": "Shelf.top.body",
+      "edited_at": 1000000032,
+      "id": "Shelf.top.id",
+      "pinned": true,
+      "tags": [
+        "Shelf.top.tags[0]"
+      ]
+    },
+    "weight": 23.5
+  }
+}

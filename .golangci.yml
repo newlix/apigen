@@ -1,0 +1,94 @@
+# Every formatter and linter the module runs:
+#   go tool -modfile=golangci.mod golangci-lint fmt --diff
+#   go tool -modfile=golangci.mod golangci-lint run ./...
+# The linter's requirements live in golangci.mod, not go.mod: a module that requires this one would otherwise take
+# them as minimum versions of its own dependencies.
+version: "2"
+run:
+  tests: true
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+formatters:
+  enable: [gofumpt, gci]
+  settings:
+    gofumpt:
+      module-path: github.com/newlix/apigen
+    gci:
+      sections: [standard, default, blank]
+linters:
+  default: none
+  enable: [govet, staticcheck, unused, errcheck, exhaustive, errorlint, nilerr, forbidigo, depguard, revive, recvcheck, gocritic, nakedret, containedctx, forcetypeassert, ireturn, perfsprint, gosec, thelper]
+  settings:
+    govet:
+      disable: [inline]
+      enable: [shadow]
+    staticcheck:
+      # staticcheck's defaults: "all" less the quick fixes and every check it marks non-default; ST1003 and ST1016 stay
+      # on. ST1020-ST1022 off: a doc comment that would only restate the name is left out.
+      checks: ["all", "-QF*", "-SA9003", "-ST1000", "-ST1020", "-ST1021", "-ST1022", "-ST1023"]
+    revive:
+      rules:
+        - name: package-naming
+        - name: import-shadowing
+        - name: indent-error-flow
+        - name: context-as-argument
+        - name: use-any
+        - name: exported
+        - name: deep-exit
+    gocritic:
+      disable-all: true
+      enabled-checks: [ifElseChain, sprintfQuotedString]
+    nakedret:
+      max-func-lines: 5
+    ireturn:
+      allow: [anon, error, empty, stdlib, generic]
+    perfsprint:
+      int-conversion: false
+      integer-format: false
+      err-error: false
+      errorf: false
+      sprintf1: false
+      strconcat: false
+      bool-format: false
+      hex-format: false
+      concat-loop: true
+    gosec:
+      includes: [G404]
+    errcheck:
+      check-blank: true
+    exhaustive:
+      # a type walker handles a few of reflect.Kind's values and panics on the rest
+      ignore-types: ['^reflect\.Kind$']
+    depguard:
+      rules:
+        programs:
+          files: [$all]
+          deny:
+            - pkg: os/exec
+              desc: the generator runs no program
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pkg: ^os$
+          pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          msg: a library reads no environment; take it from the Config
+        - pkg: ^context$
+          pattern: ^context\.Background$
+          msg: take the caller's context
+        - pkg: ^flag$
+          pattern: ^flag\.
+          msg: flags are defined in package main alone
+        - pkg: ^reflect$
+          pattern: ^reflect\.DeepEqual$
+          msg: compare with == or slices.Equal, maps.Equal
+  exclusions:
+    rules:
+      # a test binary's own flag (-update), as testing's are
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: package main alone
+      # a function literal taking a *testing.T is a table's row or a subtest's body
+      - linters: [thelper]
+        source: (^|[^A-Za-z0-9_] ?)func\(
