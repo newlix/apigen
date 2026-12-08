@@ -241,20 +241,25 @@ func TestTheAppsTestsRoundTripAndReadDefaultsOfEveryType(t *testing.T) {
 	for _, typ := range types {
 		n := typ.Name()
 		for _, want := range []string{
-			fmt.Sprintf("try roundTrip(API.%s.self, %q, samples)\n", n, n),
-			fmt.Sprintf("try readsDefaults(API.%s.self, API.%s(), nulls: ", n, n),
+			fmt.Sprintf("try #expect(roundTripped(API.%s.self, sample(%q)) == sample(%q), %q)\n", n, n, n, n),
+			fmt.Sprintf("try #expect(decoded(API.%s.self, json) == API.%s(), \"%s from \\(json)\")\n", n, n, n),
 		} {
 			if !strings.Contains(swiftTest, want) {
 				t.Errorf("APIWireTests.swift has no %q", want)
 			}
 		}
-		if want := fmt.Sprintf("roundTrip(%s.serializer(), %q)\n", n, n); !strings.Contains(kotlinTest, want) {
-			t.Errorf("ApiWireTest.kt has no %q", want)
+		for _, want := range []string{
+			fmt.Sprintf("assertEquals(%q, sample(%q), roundTripped(%s.serializer(), sample(%q)))\n", n, n, n, n),
+			fmt.Sprintf("decoded(%s.serializer(), json))\n", n),
+		} {
+			if !strings.Contains(kotlinTest, want) {
+				t.Errorf("ApiWireTest.kt has no %q", want)
+			}
 		}
 	}
 	for _, want := range []string{
-		fmt.Sprintf("#expect(samples.count == %d)", len(types)),
-		"for _ in 0..<3 { url.deleteLastPathComponent() }",
+		fmt.Sprintf("try #expect(samples().count == %d)", len(types)),
+		"        let url = URL(fileURLWithPath: #filePath)\n            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()\n",
 		"@testable import App\n",
 		`#"{"code":null,"message":null}"#`,
 	} {
@@ -265,11 +270,20 @@ func TestTheAppsTestsRoundTripAndReadDefaultsOfEveryType(t *testing.T) {
 	for _, want := range []string{
 		fmt.Sprintf("assertEquals(%d, samples.size)", len(types)),
 		`File("../../api/testdata/wire.json")`,
-		"readsDefaults(Extra.serializer(), Extra, ",
-		"readsDefaults(Shelf.serializer(), Shelf(), ",
+		`assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))`,
+		`assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))`,
 	} {
 		if !strings.Contains(kotlinTest, want) {
 			t.Errorf("ApiWireTest.kt has no %q", want)
+		}
+	}
+	// the helpers find, decode and encode; every judgment is in a @Test function's body, where a failure names its type
+	for file, text := range map[string]string{"APIWireTests.swift": swiftTest, "ApiWireTest.kt": kotlinTest} {
+		helpers, _, _ := strings.Cut(text, "@Test")
+		for _, judgment := range []string{"#expect(", "assertEquals("} {
+			if strings.Contains(helpers, judgment) {
+				t.Errorf("%s judges with %s before its first @Test, want judgments only in the tests' bodies", file, judgment)
+			}
 		}
 	}
 }

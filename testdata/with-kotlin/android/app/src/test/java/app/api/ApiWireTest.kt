@@ -18,41 +18,57 @@ class ApiWireTest {
   private val samples: JsonObject =
       ApiJson.parseToJsonElement(File("../../api/testdata/wire.json").readText()).jsonObject
 
-  private fun <T> roundTrip(serializer: KSerializer<T>, name: String) {
-    val sample: JsonElement = samples.getValue(name)
-    val back = ApiJson.encodeToJsonElement(serializer, ApiJson.decodeFromJsonElement(serializer, sample))
-    assertEquals(name, sample, back)
-  }
+  private val unknownKey = """{"zz_key_this_build_does_not_know":1}"""
 
-  /** A key the server dropped or never sent, a null, and a key this build does not know. */
-  private fun <T> readsDefaults(serializer: KSerializer<T>, defaults: T, nulls: String) {
-    for (json in listOf("{}", nulls, """{"zz_key_this_build_does_not_know":1}""")) {
-      assertEquals("$defaults from $json", defaults, ApiJson.decodeFromString(serializer, json))
-    }
-  }
+  /** The sample of the wire type called name in the fixture file. */
+  private fun sample(name: String): JsonElement = samples.getValue(name)
+
+  /** The sample decoded with serializer and encoded back. */
+  private fun <T> roundTripped(serializer: KSerializer<T>, sample: JsonElement): JsonElement =
+      ApiJson.encodeToJsonElement(serializer, ApiJson.decodeFromJsonElement(serializer, sample))
+
+  private fun <T> decoded(serializer: KSerializer<T>, json: String): T =
+      ApiJson.decodeFromString(serializer, json)
 
   @Test
   fun everyTypeRoundTripsItsSample() {
-    roundTrip(Note.serializer(), "Note")
-    roundTrip(PutNoteInput.serializer(), "PutNoteInput")
-    roundTrip(Shelf.serializer(), "Shelf")
-    roundTrip(PutNoteOutput.serializer(), "PutNoteOutput")
-    roundTrip(ListShelvesInput.serializer(), "ListShelvesInput")
-    roundTrip(ListShelvesOutput.serializer(), "ListShelvesOutput")
-    roundTrip(Extra.serializer(), "Extra")
-    roundTrip(ErrorBody.serializer(), "ErrorBody")
+    assertEquals("Note", sample("Note"), roundTripped(Note.serializer(), sample("Note")))
+    assertEquals("PutNoteInput", sample("PutNoteInput"), roundTripped(PutNoteInput.serializer(), sample("PutNoteInput")))
+    assertEquals("Shelf", sample("Shelf"), roundTripped(Shelf.serializer(), sample("Shelf")))
+    assertEquals("PutNoteOutput", sample("PutNoteOutput"), roundTripped(PutNoteOutput.serializer(), sample("PutNoteOutput")))
+    assertEquals("ListShelvesInput", sample("ListShelvesInput"), roundTripped(ListShelvesInput.serializer(), sample("ListShelvesInput")))
+    assertEquals("ListShelvesOutput", sample("ListShelvesOutput"), roundTripped(ListShelvesOutput.serializer(), sample("ListShelvesOutput")))
+    assertEquals("Extra", sample("Extra"), roundTripped(Extra.serializer(), sample("Extra")))
+    assertEquals("ErrorBody", sample("ErrorBody"), roundTripped(ErrorBody.serializer(), sample("ErrorBody")))
     assertEquals(8, samples.size)
   }
 
+  /** A key the server dropped or never sent, a null, and a key this build does not know. */
   @Test
   fun everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() {
-    readsDefaults(Note.serializer(), Note(), "{\"id\":null,\"body\":null,\"pinned\":null,\"tags\":null,\"edited_at\":null}")
-    readsDefaults(PutNoteInput.serializer(), PutNoteInput(), "{\"note\":null,\"shelf\":null}")
-    readsDefaults(Shelf.serializer(), Shelf(), "{\"name\":null,\"notes\":null,\"rows\":null,\"weight\":null,\"top\":null}")
-    readsDefaults(PutNoteOutput.serializer(), PutNoteOutput(), "{\"shelf\":null}")
-    readsDefaults(ListShelvesInput.serializer(), ListShelvesInput, "{}")
-    readsDefaults(ListShelvesOutput.serializer(), ListShelvesOutput(), "{\"shelves\":null,\"url_path\":null}")
-    readsDefaults(Extra.serializer(), Extra, "{}")
-    readsDefaults(ErrorBody.serializer(), ErrorBody(), "{\"code\":null,\"message\":null}")
+    for (json in listOf("{}", "{\"id\":null,\"body\":null,\"pinned\":null,\"tags\":null,\"edited_at\":null}", unknownKey)) {
+      assertEquals("Note from $json", Note(), decoded(Note.serializer(), json))
+    }
+    for (json in listOf("{}", "{\"note\":null,\"shelf\":null}", unknownKey)) {
+      assertEquals("PutNoteInput from $json", PutNoteInput(), decoded(PutNoteInput.serializer(), json))
+    }
+    for (json in listOf("{}", "{\"name\":null,\"notes\":null,\"rows\":null,\"weight\":null,\"top\":null}", unknownKey)) {
+      assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))
+    }
+    for (json in listOf("{}", "{\"shelf\":null}", unknownKey)) {
+      assertEquals("PutNoteOutput from $json", PutNoteOutput(), decoded(PutNoteOutput.serializer(), json))
+    }
+    for (json in listOf("{}", "{}", unknownKey)) {
+      assertEquals("ListShelvesInput from $json", ListShelvesInput, decoded(ListShelvesInput.serializer(), json))
+    }
+    for (json in listOf("{}", "{\"shelves\":null,\"url_path\":null}", unknownKey)) {
+      assertEquals("ListShelvesOutput from $json", ListShelvesOutput(), decoded(ListShelvesOutput.serializer(), json))
+    }
+    for (json in listOf("{}", "{}", unknownKey)) {
+      assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))
+    }
+    for (json in listOf("{}", "{\"code\":null,\"message\":null}", unknownKey)) {
+      assertEquals("ErrorBody from $json", ErrorBody(), decoded(ErrorBody.serializer(), json))
+    }
   }
 }

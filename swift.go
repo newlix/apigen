@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
+	"strings"
 )
 
 func swiftType(t reflect.Type) string {
@@ -139,52 +140,59 @@ protocol APITransport: Sendable {
 	return b.Bytes()
 }
 
+// swiftTest judges in the test body, one #expect per type: its helpers only find, decode and encode, and say what
+// they could not find in their #require.
 func (g generator) swiftTest() []byte {
 	var b bytes.Buffer
 	b.WriteString(g.cfg.header())
 	fmt.Fprintf(&b, `
 import Foundation
 import Testing
-
 @testable import %s
 
-/// Every wire type decodes its sample in %s and encodes back to the same JSON: the names and types match Go's.
+/// Every wire type decodes its sample in %s and
+/// encodes back to the same JSON: the names and types match Go's.
 struct APIWireTests {
-    private static func samples() throws -> [String: Any] {
-        var url = URL(fileURLWithPath: #filePath)
-        for _ in 0..<%d { url.deleteLastPathComponent() }
-        url.appendPathComponent(%q)
-        return try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-    }
-`, g.cfg.Swift.Module, g.cfg.Fixture, climb(g.cfg.Swift.TestFile), g.cfg.Fixture)
-	b.WriteString(`
-    private func roundTrip<T: Codable>(_: T.Type, _ name: String, _ samples: [String: Any]) throws {
-        let sample = try #require(samples[name], "\(name)")
-        let data = try JSONSerialization.data(withJSONObject: sample)
-        let encoded = try JSONEncoder().encode(JSONDecoder().decode(T.self, from: data))
-        let back = try JSONSerialization.jsonObject(with: encoded)
-        #expect(back as? NSDictionary == sample as? NSDictionary, "\(name)")
+    private static let unknownKey = #"{"zz_key_this_build_does_not_know":1}"#
+
+    /// The sample of the wire type called name in the fixture file.
+    private func sample(_ name: String) throws -> NSDictionary {
+        try #require(try samples()[name] as? NSDictionary, "the fixture has an object for \(name)")
     }
 
-    /// A key the server dropped or never sent, a null, and a key this
-    /// build does not know: each still decodes, as the defaults.
-    private func readsDefaults<T: Codable & Equatable>(_: T.Type, _ defaults: T, nulls: String) throws {
-        for json in ["{}", nulls, #"{"zz_key_this_build_does_not_know":1}"#] {
-            let decoded = try JSONDecoder().decode(T.self, from: Data(json.utf8))
-            #expect(decoded == defaults, "\(T.self) from \(json)")
-        }
+    /// read each time, not a stored static: [String: Any] is not Sendable under Swift 6.
+    private func samples() throws -> [String: Any] {
+        let url = URL(fileURLWithPath: #filePath)
+            %s
+            .appendingPathComponent(%q)
+        return try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any], "\(url.path) holds a JSON object")
+    }
+`, g.cfg.Swift.Module, g.cfg.Fixture, strings.Repeat(".deletingLastPathComponent()", climb(g.cfg.Swift.TestFile)), g.cfg.Fixture)
+	b.WriteString(`
+    /// The sample decoded as T and encoded back.
+    private func roundTripped<T: Codable>(_: T.Type, _ sample: NSDictionary) throws -> NSDictionary {
+        let data = try JSONSerialization.data(withJSONObject: sample)
+        let encoded = try JSONEncoder().encode(JSONDecoder().decode(T.self, from: data))
+        return try #require(try JSONSerialization.jsonObject(with: encoded) as? NSDictionary, "\(T.self) encodes an object")
+    }
+
+    private func decoded<T: Codable>(_: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
     @Test func everyTypeRoundTripsItsSample() throws {
-        let samples = try Self.samples()
 `)
 	for _, s := range g.structs {
-		fmt.Fprintf(&b, "        try roundTrip(API.%s.self, %q, samples)\n", s.name, s.name)
+		fmt.Fprintf(&b, "        try #expect(roundTripped(API.%s.self, sample(%q)) == sample(%q), %q)\n", s.name, s.name, s.name, s.name)
 	}
-	fmt.Fprintf(&b, "        #expect(samples.count == %d)\n    }\n", len(g.structs))
-	b.WriteString("\n    @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {\n")
+	fmt.Fprintf(&b, "        try #expect(samples().count == %d)\n    }\n", len(g.structs))
+	b.WriteString(`
+    /// A key the server dropped or never sent, a null, and a key this
+    /// build does not know: each still decodes, as the defaults.
+    @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {
+`)
 	for _, s := range g.structs {
-		fmt.Fprintf(&b, "        try readsDefaults(API.%s.self, API.%s(), nulls: #\"%s\"#)\n", s.name, s.name, nullObject(s))
+		fmt.Fprintf(&b, "        for json in [\"{}\", #\"%s\"#, Self.unknownKey] {\n            try #expect(decoded(API.%s.self, json) == API.%s(), \"%s from \\(json)\")\n        }\n", nullObject(s), s.name, s.name, s.name)
 	}
 	b.WriteString("    }\n}\n")
 	return b.Bytes()

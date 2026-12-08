@@ -126,29 +126,32 @@ class ApiWireTest {
   private val samples: JsonObject =
       ApiJson.parseToJsonElement(File("` + strings.Repeat("../", climb(g.cfg.Kotlin.ModuleDir)) + g.cfg.Fixture + `").readText()).jsonObject
 
-  private fun <T> roundTrip(serializer: KSerializer<T>, name: String) {
-    val sample: JsonElement = samples.getValue(name)
-    val back = ApiJson.encodeToJsonElement(serializer, ApiJson.decodeFromJsonElement(serializer, sample))
-    assertEquals(name, sample, back)
-  }
+  private val unknownKey = """{"zz_key_this_build_does_not_know":1}"""
 
-  /** A key the server dropped or never sent, a null, and a key this build does not know. */
-  private fun <T> readsDefaults(serializer: KSerializer<T>, defaults: T, nulls: String) {
-    for (json in listOf("{}", nulls, """{"zz_key_this_build_does_not_know":1}""")) {
-      assertEquals("$defaults from $json", defaults, ApiJson.decodeFromString(serializer, json))
-    }
-  }
+  /** The sample of the wire type called name in the fixture file. */
+  private fun sample(name: String): JsonElement = samples.getValue(name)
+
+  /** The sample decoded with serializer and encoded back. */
+  private fun <T> roundTripped(serializer: KSerializer<T>, sample: JsonElement): JsonElement =
+      ApiJson.encodeToJsonElement(serializer, ApiJson.decodeFromJsonElement(serializer, sample))
+
+  private fun <T> decoded(serializer: KSerializer<T>, json: String): T =
+      ApiJson.decodeFromString(serializer, json)
 
   @Test
   fun everyTypeRoundTripsItsSample() {
 `)
 	for _, s := range g.structs {
-		fmt.Fprintf(&b, "    roundTrip(%s.serializer(), %q)\n", s.name, s.name)
+		fmt.Fprintf(&b, "    assertEquals(%q, sample(%q), roundTripped(%s.serializer(), sample(%q)))\n", s.name, s.name, s.name, s.name)
 	}
 	fmt.Fprintf(&b, "    assertEquals(%d, samples.size)\n  }\n", len(g.structs))
-	b.WriteString("\n  @Test\n  fun everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() {\n")
+	b.WriteString(`
+  /** A key the server dropped or never sent, a null, and a key this build does not know. */
+  @Test
+  fun everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() {
+`)
 	for _, s := range g.structs {
-		fmt.Fprintf(&b, "    readsDefaults(%s.serializer(), %s, %q)\n", s.name, kotlinDefault(s.typ), nullObject(s))
+		fmt.Fprintf(&b, "    for (json in listOf(\"{}\", %q, unknownKey)) {\n      assertEquals(\"%s from $json\", %s, decoded(%s.serializer(), json))\n    }\n", nullObject(s), s.name, kotlinDefault(s.typ), s.name)
 	}
 	b.WriteString("  }\n}\n")
 	return b.Bytes()

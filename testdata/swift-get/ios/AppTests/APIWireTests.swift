@@ -2,56 +2,75 @@
 
 import Foundation
 import Testing
-
 @testable import App
 
-/// Every wire type decodes its sample in api/testdata/wire.json and encodes back to the same JSON: the names and types match Go's.
+/// Every wire type decodes its sample in api/testdata/wire.json and
+/// encodes back to the same JSON: the names and types match Go's.
 struct APIWireTests {
-    private static func samples() throws -> [String: Any] {
-        var url = URL(fileURLWithPath: #filePath)
-        for _ in 0..<3 { url.deleteLastPathComponent() }
-        url.appendPathComponent("api/testdata/wire.json")
-        return try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    private static let unknownKey = #"{"zz_key_this_build_does_not_know":1}"#
+
+    /// The sample of the wire type called name in the fixture file.
+    private func sample(_ name: String) throws -> NSDictionary {
+        try #require(try samples()[name] as? NSDictionary, "the fixture has an object for \(name)")
     }
 
-    private func roundTrip<T: Codable>(_: T.Type, _ name: String, _ samples: [String: Any]) throws {
-        let sample = try #require(samples[name], "\(name)")
+    /// read each time, not a stored static: [String: Any] is not Sendable under Swift 6.
+    private func samples() throws -> [String: Any] {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("api/testdata/wire.json")
+        return try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any], "\(url.path) holds a JSON object")
+    }
+
+    /// The sample decoded as T and encoded back.
+    private func roundTripped<T: Codable>(_: T.Type, _ sample: NSDictionary) throws -> NSDictionary {
         let data = try JSONSerialization.data(withJSONObject: sample)
         let encoded = try JSONEncoder().encode(JSONDecoder().decode(T.self, from: data))
-        let back = try JSONSerialization.jsonObject(with: encoded)
-        #expect(back as? NSDictionary == sample as? NSDictionary, "\(name)")
+        return try #require(try JSONSerialization.jsonObject(with: encoded) as? NSDictionary, "\(T.self) encodes an object")
+    }
+
+    private func decoded<T: Codable>(_: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(json.utf8))
+    }
+
+    @Test func everyTypeRoundTripsItsSample() throws {
+        try #expect(roundTripped(API.Note.self, sample("Note")) == sample("Note"), "Note")
+        try #expect(roundTripped(API.PutNoteInput.self, sample("PutNoteInput")) == sample("PutNoteInput"), "PutNoteInput")
+        try #expect(roundTripped(API.Shelf.self, sample("Shelf")) == sample("Shelf"), "Shelf")
+        try #expect(roundTripped(API.PutNoteOutput.self, sample("PutNoteOutput")) == sample("PutNoteOutput"), "PutNoteOutput")
+        try #expect(roundTripped(API.ListShelvesInput.self, sample("ListShelvesInput")) == sample("ListShelvesInput"), "ListShelvesInput")
+        try #expect(roundTripped(API.ListShelvesOutput.self, sample("ListShelvesOutput")) == sample("ListShelvesOutput"), "ListShelvesOutput")
+        try #expect(roundTripped(API.Extra.self, sample("Extra")) == sample("Extra"), "Extra")
+        try #expect(roundTripped(API.ErrorBody.self, sample("ErrorBody")) == sample("ErrorBody"), "ErrorBody")
+        try #expect(samples().count == 8)
     }
 
     /// A key the server dropped or never sent, a null, and a key this
     /// build does not know: each still decodes, as the defaults.
-    private func readsDefaults<T: Codable & Equatable>(_: T.Type, _ defaults: T, nulls: String) throws {
-        for json in ["{}", nulls, #"{"zz_key_this_build_does_not_know":1}"#] {
-            let decoded = try JSONDecoder().decode(T.self, from: Data(json.utf8))
-            #expect(decoded == defaults, "\(T.self) from \(json)")
-        }
-    }
-
-    @Test func everyTypeRoundTripsItsSample() throws {
-        let samples = try Self.samples()
-        try roundTrip(API.Note.self, "Note", samples)
-        try roundTrip(API.PutNoteInput.self, "PutNoteInput", samples)
-        try roundTrip(API.Shelf.self, "Shelf", samples)
-        try roundTrip(API.PutNoteOutput.self, "PutNoteOutput", samples)
-        try roundTrip(API.ListShelvesInput.self, "ListShelvesInput", samples)
-        try roundTrip(API.ListShelvesOutput.self, "ListShelvesOutput", samples)
-        try roundTrip(API.Extra.self, "Extra", samples)
-        try roundTrip(API.ErrorBody.self, "ErrorBody", samples)
-        #expect(samples.count == 8)
-    }
-
     @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {
-        try readsDefaults(API.Note.self, API.Note(), nulls: #"{"id":null,"body":null,"pinned":null,"tags":null,"edited_at":null}"#)
-        try readsDefaults(API.PutNoteInput.self, API.PutNoteInput(), nulls: #"{"note":null,"shelf":null}"#)
-        try readsDefaults(API.Shelf.self, API.Shelf(), nulls: #"{"name":null,"notes":null,"rows":null,"weight":null,"top":null}"#)
-        try readsDefaults(API.PutNoteOutput.self, API.PutNoteOutput(), nulls: #"{"shelf":null}"#)
-        try readsDefaults(API.ListShelvesInput.self, API.ListShelvesInput(), nulls: #"{}"#)
-        try readsDefaults(API.ListShelvesOutput.self, API.ListShelvesOutput(), nulls: #"{"shelves":null,"url_path":null}"#)
-        try readsDefaults(API.Extra.self, API.Extra(), nulls: #"{}"#)
-        try readsDefaults(API.ErrorBody.self, API.ErrorBody(), nulls: #"{"code":null,"message":null}"#)
+        for json in ["{}", #"{"id":null,"body":null,"pinned":null,"tags":null,"edited_at":null}"#, Self.unknownKey] {
+            try #expect(decoded(API.Note.self, json) == API.Note(), "Note from \(json)")
+        }
+        for json in ["{}", #"{"note":null,"shelf":null}"#, Self.unknownKey] {
+            try #expect(decoded(API.PutNoteInput.self, json) == API.PutNoteInput(), "PutNoteInput from \(json)")
+        }
+        for json in ["{}", #"{"name":null,"notes":null,"rows":null,"weight":null,"top":null}"#, Self.unknownKey] {
+            try #expect(decoded(API.Shelf.self, json) == API.Shelf(), "Shelf from \(json)")
+        }
+        for json in ["{}", #"{"shelf":null}"#, Self.unknownKey] {
+            try #expect(decoded(API.PutNoteOutput.self, json) == API.PutNoteOutput(), "PutNoteOutput from \(json)")
+        }
+        for json in ["{}", #"{}"#, Self.unknownKey] {
+            try #expect(decoded(API.ListShelvesInput.self, json) == API.ListShelvesInput(), "ListShelvesInput from \(json)")
+        }
+        for json in ["{}", #"{"shelves":null,"url_path":null}"#, Self.unknownKey] {
+            try #expect(decoded(API.ListShelvesOutput.self, json) == API.ListShelvesOutput(), "ListShelvesOutput from \(json)")
+        }
+        for json in ["{}", #"{}"#, Self.unknownKey] {
+            try #expect(decoded(API.Extra.self, json) == API.Extra(), "Extra from \(json)")
+        }
+        for json in ["{}", #"{"code":null,"message":null}"#, Self.unknownKey] {
+            try #expect(decoded(API.ErrorBody.self, json) == API.ErrorBody(), "ErrorBody from \(json)")
+        }
     }
 }
