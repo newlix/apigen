@@ -22,6 +22,8 @@ func swiftTypeWithPrefix(t reflect.Type, structPrefix string) string {
 		return "String"
 	case reflect.Bool:
 		return "Bool"
+	case reflect.Int:
+		return "Int"
 	case reflect.Int64:
 		return "Int64"
 	case reflect.Float64:
@@ -44,7 +46,7 @@ func swiftDefault(t reflect.Type) string {
 		return `""`
 	case reflect.Bool:
 		return "false"
-	case reflect.Int64, reflect.Float64:
+	case reflect.Int, reflect.Int64, reflect.Float64:
 		return "0"
 	case reflect.Slice:
 		return "[]"
@@ -64,25 +66,33 @@ import Foundation
 
 /// The wire types of ` + g.cfg.GoDir + ` (Go). An app type that needs another shape
 /// converts from these.
-enum API {
+public enum API {
 `)
 	for _, s := range g.structs {
+		fmt.Fprintf(&b, "    public struct %s: Codable, Hashable, Sendable {\n", s.name)
 		if len(s.fields) == 0 {
-			fmt.Fprintf(&b, "    struct %s: Codable, Equatable, Sendable {}\n\n", s.name)
+			b.WriteString("        public init() {}\n    }\n\n")
 			continue
 		}
-		fmt.Fprintf(&b, "    struct %s: Codable, Equatable, Sendable {\n", s.name)
 		for _, f := range s.fields {
-			fmt.Fprintf(&b, "        var %s: %s = %s\n", f.name, swiftType(f.typ), swiftDefault(f.typ))
+			fmt.Fprintf(&b, "        public var %s: %s\n", f.name, swiftType(f.typ))
 		}
-		b.WriteString("\n        enum CodingKeys: String, CodingKey {\n")
+		b.WriteString("\n        public init(\n")
+		for i, f := range s.fields {
+			fmt.Fprintf(&b, "            %s: %s = %s%s\n", f.name, swiftType(f.typ), swiftDefault(f.typ), comma(i, len(s.fields)))
+		}
+		b.WriteString("        ) {\n")
+		for _, f := range s.fields {
+			fmt.Fprintf(&b, "            self.%s = %s\n", f.name, f.name)
+		}
+		b.WriteString("        }\n\n        enum CodingKeys: String, CodingKey {\n")
 		for _, f := range s.fields {
 			fmt.Fprintf(&b, "            case %s = %q\n", f.name, f.wire)
 		}
 		b.WriteString("        }\n    }\n\n")
 	}
 	b.WriteString(`    /// Every method's path, relative to the server's base URL.
-    static let path = "` + g.cfg.path() + `"
+    public static let path = "` + g.cfg.path() + `"
 }
 
 `)
@@ -92,12 +102,9 @@ enum API {
 		}
 		fmt.Fprintf(&b, "extension API.%s {\n", s.name)
 		b.WriteString("    /// A missing or null key reads as the field's default.\n")
-		b.WriteString("    init(from decoder: Decoder) throws {\n        let c = try decoder.container(keyedBy: CodingKeys.self)\n        try self.init(\n")
+		b.WriteString("    public init(from decoder: Decoder) throws {\n        let c = try decoder.container(keyedBy: CodingKeys.self)\n        try self.init(\n")
 		for i, f := range s.fields {
-			sep := ","
-			if i == len(s.fields)-1 {
-				sep = ""
-			}
+			sep := comma(i, len(s.fields))
 			if f.typ.Kind() == reflect.Pointer {
 				fmt.Fprintf(&b, "            %s: c.decodeIfPresent(%s.self, forKey: .%s)%s\n", f.name, swiftTypeOutsideAPI(f.typ.Elem()), f.name, sep)
 				continue
@@ -110,7 +117,7 @@ enum API {
 		b.WriteString(`/// Sends one call: POST path + method with the input as JSON, or GET
 /// path + method with no body. A refusal throws; the conforming client
 /// decides the error type.
-protocol APITransport: Sendable {
+public protocol APITransport: Sendable {
     func call<Input: Encodable & Sendable, Output: Decodable & Sendable>(_ method: String, _ input: Input) async throws -> Output
     func get<Output: Decodable & Sendable>(_ method: String) async throws -> Output
 }
@@ -118,7 +125,7 @@ protocol APITransport: Sendable {
 	} else {
 		b.WriteString(`/// Sends one call: POST path + method with the input as JSON. A refusal
 /// throws; the conforming client decides the error type.
-protocol APITransport: Sendable {
+public protocol APITransport: Sendable {
     func call<Input: Encodable & Sendable, Output: Decodable & Sendable>(_ method: String, _ input: Input) async throws -> Output
 }
 `)
@@ -129,12 +136,20 @@ protocol APITransport: Sendable {
 			b.WriteString("\n")
 		}
 		if m.Get {
-			fmt.Fprintf(&b, "    func %s() async throws -> API.%s {\n        try await get(%q)\n    }\n", lowerFirst(m.Name), m.Output.Name(), m.Name)
+			fmt.Fprintf(&b, "    public func %s() async throws -> API.%s {\n        try await get(%q)\n    }\n", lowerFirst(m.Name), m.Output.Name(), m.Name)
 			continue
 		}
-		fmt.Fprintf(&b, "    func %s(_ input: API.%s) async throws -> API.%s {\n        try await call(%q, input)\n    }\n",
+		fmt.Fprintf(&b, "    public func %s(_ input: API.%s) async throws -> API.%s {\n        try await call(%q, input)\n    }\n",
 			lowerFirst(m.Name), m.Input.Name(), m.Output.Name(), m.Name)
 	}
 	b.WriteString("}\n")
 	return b.Bytes()
+}
+
+// comma separates the i-th of n arguments from the next.
+func comma(i, n int) string {
+	if i == n-1 {
+		return ""
+	}
+	return ","
 }

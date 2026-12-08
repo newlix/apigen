@@ -95,7 +95,7 @@ func TestTheAppsTestsRoundTripAndReadDefaultsOfEveryType(t *testing.T) {
 		}
 		for _, want := range []string{
 			"try #expect(roundTripped(API." + n + ".self, #\"" + string(goText) + "\"#) == #\"" + string(goText) + "\"#, " + strconv.Quote(n) + ")\n",
-			fmt.Sprintf("try #expect(decoded(API.%s.self, json) == API.%s(), \"%s from \\(json)\")\n", n, n, n),
+			fmt.Sprintf("try #expect(Set([decoded(API.%s.self, json)]) == [API.%s()], \"%s from \\(json)\")\n", n, n, n),
 		} {
 			if !strings.Contains(swiftTest, want) {
 				t.Errorf("APIWireTests.swift has no %q", want)
@@ -113,12 +113,17 @@ func TestTheAppsTestsRoundTripAndReadDefaultsOfEveryType(t *testing.T) {
 	for _, want := range []string{
 		fmt.Sprintf("try #expect(samples().count == %d)", len(types)),
 		"        let url = URL(fileURLWithPath: #filePath)\n            " + strings.Repeat(".deletingLastPathComponent()", 5) + "\n",
-		"@testable import App\n",
+		"\nimport App\n",
 		`#"{"code":null,"message":null}"#`,
 	} {
 		if !strings.Contains(swiftTest, want) {
 			t.Errorf("APIWireTests.swift has no %q", want)
 		}
+	}
+	// a plain import sees only what is public, as an app sees a package's types; the defaults test builds each type
+	// with its memberwise init and hashes it in a Set
+	if strings.Contains(swiftTest, "@testable") {
+		t.Error("APIWireTests.swift imports App @testable, which would pass on types that are not public")
 	}
 	for _, want := range []string{
 		fmt.Sprintf("assertEquals(%d, samples.size)", len(types)),

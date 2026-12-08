@@ -17,6 +17,9 @@ func sample(t reflect.Type, path string, n *int) any {
 		return path
 	case reflect.Bool:
 		return true
+	case reflect.Int:
+		// as an int64's: Go's int is 64 bits on every server, and Swift's and Kotlin's that read it are too
+		return 1<<53 + 1 + 2**n
 	case reflect.Int64:
 		// odd and above 2^53: a reader that takes numbers as float64 returns its neighbor
 		return int64(1<<53 + 1 + 2**n)

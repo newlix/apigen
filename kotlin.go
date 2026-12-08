@@ -12,7 +12,7 @@ func kotlinType(t reflect.Type) string {
 		return "String"
 	case reflect.Bool:
 		return "Boolean"
-	case reflect.Int64:
+	case reflect.Int, reflect.Int64:
 		return "Long"
 	case reflect.Float64:
 		return "Double"
@@ -33,7 +33,7 @@ func kotlinDefault(t reflect.Type) string {
 		return `""`
 	case reflect.Bool:
 		return "false"
-	case reflect.Int64:
+	case reflect.Int, reflect.Int64:
 		return "0L"
 	case reflect.Float64:
 		return "0.0"

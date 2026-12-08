@@ -32,6 +32,9 @@ data class Note(
     @SerialName("title") val title: String? = null,
     @SerialName("locked") val locked: Boolean? = null,
     @SerialName("flags") val flags: List<Boolean> = emptyList(),
+    @SerialName("words") val words: Long = 0L,
+    @SerialName("views") val views: Long? = null,
+    @SerialName("marks") val marks: List<Long> = emptyList(),
 )
 
 @Serializable

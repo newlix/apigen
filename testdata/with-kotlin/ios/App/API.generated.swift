@@ -6,19 +6,54 @@ import Foundation
 
 /// The wire types of api/ (Go). An app type that needs another shape
 /// converts from these.
-enum API {
-    struct Note: Codable, Equatable, Sendable {
-        var id: String = ""
-        var body: String = ""
-        var pinned: Bool = false
-        var tags: [String] = []
-        var createdAt: Int64 = 0
-        var revision: Int64 = 0
-        var editedAt: Int64? = nil
-        var edits: [Int64] = []
-        var title: String? = nil
-        var locked: Bool? = nil
-        var flags: [Bool] = []
+public enum API {
+    public struct Note: Codable, Hashable, Sendable {
+        public var id: String
+        public var body: String
+        public var pinned: Bool
+        public var tags: [String]
+        public var createdAt: Int64
+        public var revision: Int64
+        public var editedAt: Int64?
+        public var edits: [Int64]
+        public var title: String?
+        public var locked: Bool?
+        public var flags: [Bool]
+        public var words: Int
+        public var views: Int?
+        public var marks: [Int]
+
+        public init(
+            id: String = "",
+            body: String = "",
+            pinned: Bool = false,
+            tags: [String] = [],
+            createdAt: Int64 = 0,
+            revision: Int64 = 0,
+            editedAt: Int64? = nil,
+            edits: [Int64] = [],
+            title: String? = nil,
+            locked: Bool? = nil,
+            flags: [Bool] = [],
+            words: Int = 0,
+            views: Int? = nil,
+            marks: [Int] = []
+        ) {
+            self.id = id
+            self.body = body
+            self.pinned = pinned
+            self.tags = tags
+            self.createdAt = createdAt
+            self.revision = revision
+            self.editedAt = editedAt
+            self.edits = edits
+            self.title = title
+            self.locked = locked
+            self.flags = flags
+            self.words = words
+            self.views = views
+            self.marks = marks
+        }
 
         enum CodingKeys: String, CodingKey {
             case id = "id"
@@ -32,12 +67,23 @@ enum API {
             case title = "title"
             case locked = "locked"
             case flags = "flags"
+            case words = "words"
+            case views = "views"
+            case marks = "marks"
         }
     }
 
-    struct PutNoteInput: Codable, Equatable, Sendable {
-        var note: Note = .init()
-        var shelf: String = ""
+    public struct PutNoteInput: Codable, Hashable, Sendable {
+        public var note: Note
+        public var shelf: String
+
+        public init(
+            note: Note = .init(),
+            shelf: String = ""
+        ) {
+            self.note = note
+            self.shelf = shelf
+        }
 
         enum CodingKeys: String, CodingKey {
             case note = "note"
@@ -45,17 +91,41 @@ enum API {
         }
     }
 
-    struct Shelf: Codable, Equatable, Sendable {
-        var name: String = ""
-        var notes: [Note] = []
-        var top: Note? = nil
-        var weight: Double = 0
-        var rating: Double? = nil
-        var heights: [Double] = []
-        var rows: [[Note]] = []
-        var slots: [Note?] = []
-        var labels: [String]? = nil
-        var subtitle: String?? = nil
+    public struct Shelf: Codable, Hashable, Sendable {
+        public var name: String
+        public var notes: [Note]
+        public var top: Note?
+        public var weight: Double
+        public var rating: Double?
+        public var heights: [Double]
+        public var rows: [[Note]]
+        public var slots: [Note?]
+        public var labels: [String]?
+        public var subtitle: String??
+
+        public init(
+            name: String = "",
+            notes: [Note] = [],
+            top: Note? = nil,
+            weight: Double = 0,
+            rating: Double? = nil,
+            heights: [Double] = [],
+            rows: [[Note]] = [],
+            slots: [Note?] = [],
+            labels: [String]? = nil,
+            subtitle: String?? = nil
+        ) {
+            self.name = name
+            self.notes = notes
+            self.top = top
+            self.weight = weight
+            self.rating = rating
+            self.heights = heights
+            self.rows = rows
+            self.slots = slots
+            self.labels = labels
+            self.subtitle = subtitle
+        }
 
         enum CodingKeys: String, CodingKey {
             case name = "name"
@@ -71,24 +141,48 @@ enum API {
         }
     }
 
-    struct PutNoteOutput: Codable, Equatable, Sendable {
-        var shelf: Shelf = .init()
+    public struct PutNoteOutput: Codable, Hashable, Sendable {
+        public var shelf: Shelf
+
+        public init(
+            shelf: Shelf = .init()
+        ) {
+            self.shelf = shelf
+        }
 
         enum CodingKeys: String, CodingKey {
             case shelf = "shelf"
         }
     }
 
-    struct ListShelvesInput: Codable, Equatable, Sendable {}
+    public struct ListShelvesInput: Codable, Hashable, Sendable {
+        public init() {}
+    }
 
-    struct Extra: Codable, Equatable, Sendable {}
+    public struct Extra: Codable, Hashable, Sendable {
+        public init() {}
+    }
 
-    struct ListShelvesOutput: Codable, Equatable, Sendable {
-        var shelves: [Shelf] = []
-        var urlPath: String = ""
-        var marker: Extra = .init()
-        var lastMarker: Extra? = nil
-        var markers: [Extra] = []
+    public struct ListShelvesOutput: Codable, Hashable, Sendable {
+        public var shelves: [Shelf]
+        public var urlPath: String
+        public var marker: Extra
+        public var lastMarker: Extra?
+        public var markers: [Extra]
+
+        public init(
+            shelves: [Shelf] = [],
+            urlPath: String = "",
+            marker: Extra = .init(),
+            lastMarker: Extra? = nil,
+            markers: [Extra] = []
+        ) {
+            self.shelves = shelves
+            self.urlPath = urlPath
+            self.marker = marker
+            self.lastMarker = lastMarker
+            self.markers = markers
+        }
 
         enum CodingKeys: String, CodingKey {
             case shelves = "shelves"
@@ -99,9 +193,17 @@ enum API {
         }
     }
 
-    struct ErrorBody: Codable, Equatable, Sendable {
-        var code: String = ""
-        var message: String = ""
+    public struct ErrorBody: Codable, Hashable, Sendable {
+        public var code: String
+        public var message: String
+
+        public init(
+            code: String = "",
+            message: String = ""
+        ) {
+            self.code = code
+            self.message = message
+        }
 
         enum CodingKeys: String, CodingKey {
             case code = "code"
@@ -110,12 +212,12 @@ enum API {
     }
 
     /// Every method's path, relative to the server's base URL.
-    static let path = "v1/"
+    public static let path = "v1/"
 }
 
 extension API.Note {
     /// A missing or null key reads as the field's default.
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             id: c.decodeIfPresent(String.self, forKey: .id) ?? "",
@@ -128,14 +230,17 @@ extension API.Note {
             edits: c.decodeIfPresent([Int64].self, forKey: .edits) ?? [],
             title: c.decodeIfPresent(String.self, forKey: .title),
             locked: c.decodeIfPresent(Bool.self, forKey: .locked),
-            flags: c.decodeIfPresent([Bool].self, forKey: .flags) ?? []
+            flags: c.decodeIfPresent([Bool].self, forKey: .flags) ?? [],
+            words: c.decodeIfPresent(Int.self, forKey: .words) ?? 0,
+            views: c.decodeIfPresent(Int.self, forKey: .views),
+            marks: c.decodeIfPresent([Int].self, forKey: .marks) ?? []
         )
     }
 }
 
 extension API.PutNoteInput {
     /// A missing or null key reads as the field's default.
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .init(),
@@ -146,7 +251,7 @@ extension API.PutNoteInput {
 
 extension API.Shelf {
     /// A missing or null key reads as the field's default.
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             name: c.decodeIfPresent(String.self, forKey: .name) ?? "",
@@ -165,7 +270,7 @@ extension API.Shelf {
 
 extension API.PutNoteOutput {
     /// A missing or null key reads as the field's default.
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             shelf: c.decodeIfPresent(API.Shelf.self, forKey: .shelf) ?? .init()
@@ -175,7 +280,7 @@ extension API.PutNoteOutput {
 
 extension API.ListShelvesOutput {
     /// A missing or null key reads as the field's default.
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             shelves: c.decodeIfPresent([API.Shelf].self, forKey: .shelves) ?? [],
@@ -189,7 +294,7 @@ extension API.ListShelvesOutput {
 
 extension API.ErrorBody {
     /// A missing or null key reads as the field's default.
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             code: c.decodeIfPresent(String.self, forKey: .code) ?? "",
@@ -200,16 +305,16 @@ extension API.ErrorBody {
 
 /// Sends one call: POST path + method with the input as JSON. A refusal
 /// throws; the conforming client decides the error type.
-protocol APITransport: Sendable {
+public protocol APITransport: Sendable {
     func call<Input: Encodable & Sendable, Output: Decodable & Sendable>(_ method: String, _ input: Input) async throws -> Output
 }
 
 extension APITransport {
-    func putNote(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput {
+    public func putNote(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput {
         try await call("PutNote", input)
     }
 
-    func listShelves(_ input: API.ListShelvesInput) async throws -> API.ListShelvesOutput {
+    public func listShelves(_ input: API.ListShelvesInput) async throws -> API.ListShelvesOutput {
         try await call("ListShelves", input)
     }
 }

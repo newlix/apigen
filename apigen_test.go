@@ -23,6 +23,9 @@ type Note struct {
 	Title     *string `json:"title"`
 	Locked    *bool   `json:"locked"`
 	Flags     []bool  `json:"flags"`
+	Words     int     `json:"words"`
+	Views     *int    `json:"views"`
+	Marks     []int   `json:"marks"`
 }
 
 type Shelf struct {
@@ -168,9 +171,13 @@ func TestAMissingKeyDecodesToItsDefaultInSwiftAndKotlin(t *testing.T) {
 	files := generate(t, cfg)
 	swift, kotlin := string(files[cfg.SwiftFile]), string(files[cfg.KotlinFile])
 	for _, want := range []string{
-		"        var body: String = \"\"\n",
-		"        var editedAt: Int64? = nil\n",
-		"        var rows: [[Note]] = []\n",
+		"        public var body: String\n",
+		"            body: String = \"\",\n",
+		"            editedAt: Int64? = nil,\n",
+		"            rows: [[Note]] = [],\n",
+		"            words: Int = 0,\n",
+		"            words: c.decodeIfPresent(Int.self, forKey: .words) ?? 0,\n",
+		"            self.body = body\n",
 		"            case editedAt = \"edited_at\"\n",
 		"            body: c.decodeIfPresent(String.self, forKey: .body) ?? \"\",\n",
 		"            pinned: c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false,\n",
@@ -179,12 +186,13 @@ func TestAMissingKeyDecodesToItsDefaultInSwiftAndKotlin(t *testing.T) {
 		"            weight: c.decodeIfPresent(Double.self, forKey: .weight) ?? 0,\n",
 		"            shelf: c.decodeIfPresent(API.Shelf.self, forKey: .shelf) ?? .init()\n",
 		"    /// A missing or null key reads as the field's default.\n",
-		"        var subtitle: String?? = nil\n",
+		"            subtitle: String?? = nil\n",
 		"            subtitle: c.decodeIfPresent(String?.self, forKey: .subtitle)\n",
 		"            labels: c.decodeIfPresent([String].self, forKey: .labels),\n",
-		"    /// Every method's path, relative to the server's base URL.\n    static let path = \"v1/\"\n",
-		"    struct ListShelvesInput: Codable, Equatable, Sendable {}\n",
-		"    var urlPath: String = \"\"\n",
+		"    /// Every method's path, relative to the server's base URL.\n    public static let path = \"v1/\"\n",
+		"    public struct ListShelvesInput: Codable, Hashable, Sendable {\n        public init() {}\n    }\n",
+		"    public var urlPath: String\n",
+		"    public init(from decoder: Decoder) throws {\n",
 	} {
 		if !strings.Contains(swift, want) {
 			t.Errorf("API.swift has no %q", want)
@@ -196,6 +204,7 @@ func TestAMissingKeyDecodesToItsDefaultInSwiftAndKotlin(t *testing.T) {
 		"    @SerialName(\"edited_at\") val editedAt: Long? = null,\n",
 		"    @SerialName(\"rows\") val rows: List<List<Note>> = emptyList(),\n",
 		"    @SerialName(\"weight\") val weight: Double = 0.0,\n",
+		"    @SerialName(\"words\") val words: Long = 0L,\n",
 		"    @SerialName(\"shelf\") val shelf: Shelf = Shelf(),\n",
 		"@Serializable data object ListShelvesInput\n",
 		"  coerceInputValues = true\n",
@@ -216,11 +225,11 @@ func TestAGetMethodHasAClientFunctionWithNoInput(t *testing.T) {
 		swift, text string
 		want        bool
 	}{
-		{post, "    func listShelves(_ input: API.ListShelvesInput) async throws -> API.ListShelvesOutput {\n        try await call(\"ListShelves\", input)\n", true},
+		{post, "    public func listShelves(_ input: API.ListShelvesInput) async throws -> API.ListShelvesOutput {\n        try await call(\"ListShelves\", input)\n", true},
 		{post, "func get<", false},
-		{get, "    func listShelves() async throws -> API.ListShelvesOutput {\n        try await get(\"ListShelves\")\n", true},
+		{get, "    public func listShelves() async throws -> API.ListShelvesOutput {\n        try await get(\"ListShelves\")\n", true},
 		{get, "    func get<Output: Decodable & Sendable>(_ method: String) async throws -> Output\n", true},
-		{get, "    func putNote(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput {\n        try await call(\"PutNote\", input)\n", true},
+		{get, "    public func putNote(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput {\n        try await call(\"PutNote\", input)\n", true},
 	} {
 		if got := strings.Contains(c.swift, c.text); got != c.want {
 			t.Errorf("API.swift contains %q: %v, want %v", c.text, got, c.want)
@@ -299,8 +308,8 @@ func TestGenerateRefusesAShapeTheAppsCannotRead(t *testing.T) {
 	type withInterface struct {
 		Any any `json:"any"`
 	}
-	type withInt struct {
-		N int `json:"n"`
+	type withInt32 struct {
+		N int32 `json:"n"`
 	}
 	type withAnonymous struct {
 		Inner struct {
@@ -321,7 +330,7 @@ func TestGenerateRefusesAShapeTheAppsCannotRead(t *testing.T) {
 		{reflect.TypeFor[unexported](), "apigen: unexported.note has no json name"},
 		{reflect.TypeFor[withMap](), "apigen: withMap.Tags has type map[string][]string, which the apps cannot read"},
 		{reflect.TypeFor[withInterface](), "apigen: withInterface.Any has type interface {}, which the apps cannot read"},
-		{reflect.TypeFor[withInt](), "apigen: withInt.N has type int, which the apps cannot read"},
+		{reflect.TypeFor[withInt32](), "apigen: withInt32.N has type int32, which the apps cannot read"},
 		{reflect.TypeFor[withAnonymous](), "apigen: withAnonymous.Inner is an unnamed struct; the apps name each type"},
 		{reflect.TypeFor[twoNotes](), "apigen: apigen.Note and apigen.Note are both named Note"},
 		{reflect.TypeFor[string](), "apigen: the root string is not a named struct"},

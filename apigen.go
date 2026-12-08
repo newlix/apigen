@@ -50,7 +50,7 @@ type Method struct {
 
 // Generate returns the API file of each language by its path: Swift's, and Kotlin's when its path is given. The error
 // names what it cannot write: an incomplete Config, a field the apps cannot read (no JSON name, a map, an interface,
-// an int that is not int64, an unnamed struct), two types of one name, a Get method whose Input has fields, and a Get
+// an integer other than int and int64, an unnamed struct), two types of one name, a Get method whose Input has fields, and a Get
 // method in a Config with Kotlin (no Android app has called one: its transport's shape is decided when one does).
 func Generate(cfg Config) (map[string][]byte, error) {
 	if cfg.SwiftFile == "" {
@@ -239,7 +239,7 @@ func refusal(t reflect.Type) string {
 // readable is whether the apps' types and defaults cover t.
 func readable(t reflect.Type) bool {
 	switch t.Kind() {
-	case reflect.String, reflect.Bool, reflect.Int64, reflect.Float64, reflect.Struct:
+	case reflect.String, reflect.Bool, reflect.Int, reflect.Int64, reflect.Float64, reflect.Struct:
 		return true
 	case reflect.Slice, reflect.Pointer:
 		return readable(t.Elem())

@@ -27,10 +27,11 @@ func (w wire) swiftTest() []byte {
 	fmt.Fprintf(&b, `
 import Foundation
 import Testing
-@testable import %s
+import %s
 
 /// Every wire type decodes its sample, as in %s, and
-/// encodes back to the same JSON: the names and types match Go's.
+/// encodes back to the same JSON: the names and types match Go's. The import
+/// is plain, so every type, init and conformance used here is public.
 struct APIWireTests {
     private static let unknownKey = #"{"zz_key_this_build_does_not_know":1}"#
 
@@ -69,7 +70,7 @@ struct APIWireTests {
     @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {
 `)
 	for _, s := range w.structs {
-		fmt.Fprintf(&b, "        for json in [\"{}\", %s, Self.unknownKey] {\n            try #expect(decoded(API.%s.self, json) == API.%s(), \"%s from \\(json)\")\n        }\n", swiftRawString(nullObject(s)), s.name, s.name, s.name)
+		fmt.Fprintf(&b, "        for json in [\"{}\", %s, Self.unknownKey] {\n            try #expect(Set([decoded(API.%s.self, json)]) == [API.%s()], \"%s from \\(json)\")\n        }\n", swiftRawString(nullObject(s)), s.name, s.name, s.name)
 	}
 	b.WriteString("    }\n}\n")
 	return b.Bytes()
