@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -117,6 +118,15 @@ func TestTheAppsTestsRoundTripAndReadDefaultsOfEveryType(t *testing.T) {
 		"\nimport App\n",
 		`#"{"code":null,"message":null}"#`,
 		`let keys = [API.Note(): "none", API.Note(words: 1): "one"]`,
+		`let made = API.Note(due: Date(timeIntervalSince1970: 1796976000.1234))`,
+		`#expect(String(decoding: written, as: UTF8.self).contains(#""due":1796976000123"#))`,
+		`#expect(try decoder.decode(API.Note.self, from: written).due == Date(timeIntervalSince1970: 1796976000.123))`,
+		`#expect(try roundTripped(API.Note.self, #"{"due":71269749820}"#).contains(#""due":71269749820"#))`,
+		`decoder.dateDecodingStrategy = .iso8601`,
+		`encoder.dateEncodingStrategy = .iso8601`,
+		`#expect(try !String(decoding: encoder.encode(API.Note()), as: UTF8.self).contains(#""due""#))`,
+		`#expect(throws: EncodingError.self) { try encoder.encode(API.Note(due: Date(timeIntervalSince1970: .infinity))) }`,
+		`for text in [#""tomorrow""#, #""1796976000123""#] {`,
 	} {
 		if !strings.Contains(swiftTest, want) {
 			t.Errorf("APIWireTests.swift has no %q", want)
@@ -133,6 +143,10 @@ func TestTheAppsTestsRoundTripAndReadDefaultsOfEveryType(t *testing.T) {
 		`assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))`,
 		`assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))`,
 		`val keys = mapOf(Note() to "none", Note(words = 1L) to "one")`,
+		`val made = Note(due = Instant.fromEpochSeconds(1796976000L, 123_400_000))`,
+		`assertEquals(JsonPrimitive(1796976000123L), written["due"])`,
+		`assertEquals(Instant.fromEpochMilliseconds(1796976000123L), ApiJson.decodeFromJsonElement(Note.serializer(), written).due)`,
+		`for (text in listOf("\"tomorrow\"", "\"1796976000123\"", "1796976000123.5")) {`,
 	} {
 		if !strings.Contains(kotlinTest, want) {
 			t.Errorf("ApiWireTest.kt has no %q", want)
@@ -156,6 +170,11 @@ func TestANumbersSampleIsOneALossyReaderWouldChange(t *testing.T) {
 		whole, ok := sample(reflect.TypeFor[int64](), "x", &at).(int64)
 		if !ok || int64(float64(whole)) == whole {
 			t.Errorf("the int64 sample %d (after %d fields) survives a float64: a reader that loses its last digits would pass", whole, n)
+		}
+		at = n
+		ms, ok := sample(reflect.TypeFor[Time](), "x", &at).(int64)
+		if !ok || ms%1000 == 0 {
+			t.Errorf("the Time sample %d (after %d fields) is on a whole second: a reader that keeps seconds alone would pass", ms, n)
 		}
 		at = n
 		fraction, ok := sample(reflect.TypeFor[float64](), "x", &at).(float64)
@@ -346,6 +365,9 @@ func shapeOf(t reflect.Type) ([]string, reflect.Kind) {
 // wrapper and recurse below it.
 func shapeKey(t reflect.Type) string {
 	wrappers, leaf := shapeOf(t)
+	if isTime(elem(t)) {
+		return strings.Join(wrappers, "") + "apigen.Time"
+	}
 	if len(wrappers) > 1 {
 		return strings.Join(wrappers, "") + " of any type"
 	}
@@ -381,7 +403,7 @@ func TestEveryShapeGenerateTakesIsHeldByAnIntegrationType(t *testing.T) {
 		reflect.TypeFor[complex128](), reflect.TypeFor[[1]string](), reflect.TypeFor[chan string](),
 		reflect.TypeFor[func()](), reflect.TypeFor[any](), reflect.TypeFor[map[string]string](),
 		reflect.TypeFor[string](), reflect.TypeFor[Note](), reflect.TypeFor[Extra](), reflect.TypeFor[unnamed](),
-		reflect.TypeFor[unsafe.Pointer](),
+		reflect.TypeFor[unsafe.Pointer](), reflect.TypeFor[Time](), reflect.TypeFor[time.Time](),
 	}
 	wraps := []func(reflect.Type) reflect.Type{reflect.PointerTo, reflect.SliceOf}
 	for _, leaf := range leaves {
@@ -398,7 +420,7 @@ func TestEveryShapeGenerateTakesIsHeldByAnIntegrationType(t *testing.T) {
 			}
 		}
 	}
-	isStruct := func(t reflect.Type) bool { return elem(t).Kind() == reflect.Struct }
+	isStruct := func(t reflect.Type) bool { return kindOf(elem(t)) == kindStruct }
 	holds := func(what func(reflect.StructField) bool) bool {
 		return slices.ContainsFunc(structs, func(s structType) bool { return slices.ContainsFunc(reflect.VisibleFields(s.typ), what) })
 	}

@@ -1,8 +1,9 @@
 // Package apigen writes an app's side of a Go API: Swift (and, when asked, Kotlin) types with their JSON names and one
 // client function per method. A missing or null key reads as the field's zero value, so a field the server drops keeps
-// a default in an app already installed. A repository's own program fills a Config from its API package and calls
-// Write; its test calls Stale to refuse generated files that differ. The wire format is tested in this module, on its
-// own types, in every language it writes; a repository that uses it writes no such test.
+// a default in an app already installed. A time crosses the API as a Time, the one type for it. A repository's own
+// program fills a Config from its API package and calls Write; its test calls Stale to refuse generated files that
+// differ. The wire format is tested in this module, on its own types, in every language it writes; a repository that
+// uses it writes no such test.
 package apigen
 
 import (
@@ -15,6 +16,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -50,8 +52,9 @@ type Method struct {
 
 // Generate returns the API file of each language by its path: Swift's, and Kotlin's when its path is given. The error
 // names what it cannot write: an incomplete Config, a field the apps cannot read (no JSON name, a map, an interface,
-// an integer other than int and int64, an unnamed struct), two types of one name, a Get method whose Input has fields, and a Get
-// method in a Config with Kotlin (no Android app has called one: its transport's shape is decided when one does).
+// an integer other than int and int64, an unnamed struct, a time.Time, a Time under a pointer or in a list), two types
+// of one name, a Get method whose Input has fields, and a Get method in a Config with Kotlin (no Android app has called
+// one: its transport's shape is decided when one does).
 func Generate(cfg Config) (map[string][]byte, error) {
 	if cfg.SwiftFile == "" {
 		return nil, errors.New("apigen: SwiftFile is required")
@@ -151,8 +154,8 @@ func (cfg Config) header() string {
 }
 
 // wireTestedHere tells whoever reads a generated file, an agent too, that its wire format needs no test there.
-const wireTestedHere = "// The wire format of these types (JSON names, defaults for missing keys, number precision) is tested in\n" +
-	"// github.com/newlix/apigen on every shape it writes; a test of it here repeats that.\n"
+const wireTestedHere = "// The wire format of these types (JSON names, defaults for missing keys, number precision, times) is tested\n" +
+	"// in github.com/newlix/apigen on every shape it writes; a test of it here repeats that.\n"
 
 func (cfg Config) path() string {
 	return strings.TrimPrefix(cfg.PathPrefix, "/")
@@ -200,7 +203,7 @@ func structsOf(roots []reflect.Type) ([]structType, error) {
 			if why := refusal(f.Type); why != "" {
 				return fmt.Errorf("apigen: %s.%s %s", t.Name(), f.Name, why)
 			}
-			if inner := elem(f.Type); inner.Kind() == reflect.Struct {
+			if inner := elem(f.Type); kindOf(inner) == kindStruct {
 				if err := walk(inner); err != nil {
 					return err
 				}
@@ -217,6 +220,9 @@ func structsOf(roots []reflect.Type) ([]structType, error) {
 		if t == nil || t.Kind() != reflect.Struct || t.Name() == "" {
 			return nil, fmt.Errorf("apigen: the root %v is not a named struct", t)
 		}
+		if isTime(t) || isGoTime(t) {
+			return nil, fmt.Errorf("apigen: the root %v is no type of the API; a time is a field of type apigen.Time", t)
+		}
 		if err := walk(t); err != nil {
 			return nil, err
 		}
@@ -227,6 +233,16 @@ func structsOf(roots []reflect.Type) ([]structType, error) {
 // refusal is why the apps cannot read a field of type t, "" when they can: every shape Generate takes is one this
 // returns "" for.
 func refusal(t reflect.Type) string {
+	switch inner := elem(t); {
+	case isGoTime(inner):
+		return fmt.Sprintf("has type %v; a time is a field of type apigen.Time (apigen.TimeOf)", t)
+	case inner.ConvertibleTo(reflect.TypeFor[Time]()) && !isTime(inner):
+		return fmt.Sprintf("has type %v; a time is a field of type apigen.Time itself, not of a type made from it", t)
+	case isTime(inner) && t.Kind() == reflect.Pointer:
+		return fmt.Sprintf("has type %v; a time is a field of type apigen.Time with no pointer, its zero value is no time", t)
+	case isTime(inner) && t.Kind() == reflect.Slice:
+		return fmt.Sprintf("has type %v, a list of times, which no app has read; a list of a named struct that holds the Time is read", t)
+	}
 	if !readable(t) {
 		return fmt.Sprintf("has type %v, which the apps cannot read", t)
 	}
@@ -236,15 +252,63 @@ func refusal(t reflect.Type) string {
 	return ""
 }
 
+// isGoTime is whether t is time.Time or a type made from it, which writes a JSON of its own that no app reads.
+func isGoTime(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t.ConvertibleTo(reflect.TypeFor[time.Time]())
+}
+
+// kind is what a field's type is to the apps, decided in one place, kindOf. Each generator switches on it and names
+// every kind, so the linter asks each of them about a kind added later.
+type kind int
+
+const (
+	kindUnreadable kind = iota // a type no app reads
+	kindString
+	kindBool
+	kindInt
+	kindInt64
+	kindFloat64
+	kindTime // Time, a struct to reflect
+	kindStruct
+	kindSlice
+	kindPointer
+)
+
+func kindOf(t reflect.Type) kind {
+	if isTime(t) {
+		return kindTime
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return kindString
+	case reflect.Bool:
+		return kindBool
+	case reflect.Int:
+		return kindInt
+	case reflect.Int64:
+		return kindInt64
+	case reflect.Float64:
+		return kindFloat64
+	case reflect.Struct:
+		return kindStruct
+	case reflect.Slice:
+		return kindSlice
+	case reflect.Pointer:
+		return kindPointer
+	}
+	return kindUnreadable
+}
+
 // readable is whether the apps' types and defaults cover t.
 func readable(t reflect.Type) bool {
-	switch t.Kind() {
-	case reflect.String, reflect.Bool, reflect.Int, reflect.Int64, reflect.Float64, reflect.Struct:
-		return true
-	case reflect.Slice, reflect.Pointer:
+	switch kindOf(t) {
+	case kindUnreadable:
+		return false
+	case kindSlice, kindPointer:
 		return readable(t.Elem())
+	case kindString, kindBool, kindInt, kindInt64, kindFloat64, kindTime, kindStruct:
 	}
-	return false
+	return true
 }
 
 func wireName(f reflect.StructField) string {

@@ -7,30 +7,33 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"time"
 )
 
 // sample fills every field with a value of its own, so a field read under another's name shows.
 func sample(t reflect.Type, path string, n *int) any {
 	*n++
-	switch t.Kind() {
-	case reflect.String:
+	switch kindOf(t) {
+	case kindString:
 		return path
-	case reflect.Bool:
+	case kindBool:
 		return true
-	case reflect.Int:
+	case kindInt:
 		// as an int64's: Go's int is 64 bits on every server, and Swift's and Kotlin's that read it are too
 		return 1<<53 + 1 + 2**n
-	case reflect.Int64:
+	case kindInt64:
 		// odd and above 2^53: a reader that takes numbers as float64 returns its neighbor
 		return int64(1<<53 + 1 + 2**n)
-	case reflect.Float64:
+	case kindFloat64:
 		// a third past an integer: a reader that takes it as a float32 writes it back in fewer digits
 		return float64(*n) + 1.0/3
-	case reflect.Slice:
+	case kindTime:
+		return sampleTime(*n).UnixMilli()
+	case kindSlice:
 		return []any{sample(t.Elem(), path+"[0]", n)}
-	case reflect.Pointer:
+	case kindPointer:
 		return sample(t.Elem(), path, n)
-	case reflect.Struct:
+	case kindStruct:
 		m := map[string]any{}
 		for i := range t.NumField() {
 			f := t.Field(i)
@@ -38,8 +41,15 @@ func sample(t reflect.Type, path string, n *int) any {
 			m[wire] = sample(f.Type, path+"."+wire, n)
 		}
 		return m
+	case kindUnreadable:
 	}
 	panic(fmt.Sprintf("apigen: no sample for %v", t))
+}
+
+// sampleTime is the n-th field's time, no two fields' alike, and not on a whole second: a reader that keeps seconds
+// alone writes another number.
+func sampleTime(n int) time.Time {
+	return time.Date(2026, time.December, 11, 8, 17, 29, 0, time.UTC).Add(time.Duration(n)*7919*time.Second + time.Duration(1+n%999)*time.Millisecond)
 }
 
 // checkedSamples is each struct type's sample as compact JSON, its keys sorted, by the type's name. Each is checked to

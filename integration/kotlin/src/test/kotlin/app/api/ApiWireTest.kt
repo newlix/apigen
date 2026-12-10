@@ -3,11 +3,14 @@
 package app.api
 
 import java.io.File
+import kotlin.time.Instant
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /**
@@ -46,13 +49,13 @@ class ApiWireTest {
   /** A key the server dropped or never sent, a null, and a key this build does not know. */
   @Test
   fun everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() {
-    for (json in listOf("{}", "{\"id\":null,\"body\":null,\"pinned\":null,\"tags\":null,\"created_at\":null,\"revision\":null,\"edited_at\":null,\"edits\":null,\"title\":null,\"locked\":null,\"flags\":null,\"words\":null,\"views\":null,\"marks\":null}", unknownKey)) {
+    for (json in listOf("{}", "{\"id\":null,\"body\":null,\"pinned\":null,\"tags\":null,\"length\":null,\"revision\":null,\"limit\":null,\"edits\":null,\"title\":null,\"locked\":null,\"flags\":null,\"words\":null,\"views\":null,\"marks\":null,\"due\":null}", unknownKey)) {
       assertEquals("Note from $json", Note(), decoded(Note.serializer(), json))
     }
     for (json in listOf("{}", "{\"note\":null,\"shelf\":null}", unknownKey)) {
       assertEquals("PutNoteInput from $json", PutNoteInput(), decoded(PutNoteInput.serializer(), json))
     }
-    for (json in listOf("{}", "{\"name\":null,\"notes\":null,\"top\":null,\"weight\":null,\"rating\":null,\"heights\":null,\"rows\":null,\"slots\":null,\"labels\":null,\"subtitle\":null}", unknownKey)) {
+    for (json in listOf("{}", "{\"name\":null,\"notes\":null,\"top\":null,\"weight\":null,\"rating\":null,\"heights\":null,\"rows\":null,\"slots\":null,\"labels\":null,\"opened\":null,\"subtitle\":null}", unknownKey)) {
       assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))
     }
     for (json in listOf("{}", "{\"shelf\":null}", unknownKey)) {
@@ -78,5 +81,21 @@ class ApiWireTest {
     val keys = mapOf(Note() to "none", Note(words = 1L) to "one")
     assertEquals("one", keys[Note(words = 1L)])
     assertEquals("none", keys[Note()])
+  }
+
+  /**
+   * A time the app made, finer than a millisecond, is written as its milliseconds since 1970 and
+   * read back as that millisecond; a text, of digits too, and a number with a fraction are refused,
+   * not read as none.
+   */
+  @Test
+  fun aTimeIsWrittenToTheMillisecondAndATextIsRefused() {
+    val made = Note(due = Instant.fromEpochSeconds(1796976000L, 123_400_000))
+    val written = ApiJson.encodeToJsonElement(Note.serializer(), made).jsonObject
+    assertEquals(JsonPrimitive(1796976000123L), written["due"])
+    assertEquals(Instant.fromEpochMilliseconds(1796976000123L), ApiJson.decodeFromJsonElement(Note.serializer(), written).due)
+    for (text in listOf("\"tomorrow\"", "\"1796976000123\"", "1796976000123.5")) {
+      assertThrows(text, IllegalArgumentException::class.java) { decoded(Note.serializer(), "{\"due\":$text}") }
+    }
   }
 }

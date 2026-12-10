@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 )
 
 // wire is the module's own test machinery for the wire format, run on the module's own types alone: their samples,
@@ -73,7 +74,7 @@ struct APIWireTests {
 	for _, s := range w.structs {
 		fmt.Fprintf(&b, "        for json in [\"{}\", %s, Self.unknownKey] {\n            try #expect(Set([decoded(API.%s.self, json)]) == [API.%s()], \"%s from \\(json)\")\n        }\n", swiftRawString(nullObject(s)), s.name, s.name, s.name)
 	}
-	s, f := w.intField()
+	s, f := w.fieldOf(func(t reflect.Type) bool { return t.Kind() == reflect.Int })
 	fmt.Fprintf(&b, `    }
 
     /// The memberwise init takes no argument or one, the rest defaulting, and
@@ -83,8 +84,32 @@ struct APIWireTests {
         #expect(keys[API.%[1]s(%[2]s: 1)] == "one")
         #expect(keys[API.%[1]s()] == "none")
     }
-}
 `, s.name, f.name)
+	s, f = w.fieldOf(isTime)
+	fmt.Fprintf(&b, `
+    /// A time the app made, finer than a millisecond, is written as its
+    /// milliseconds since 1970 and read back as that millisecond, by coders
+    /// whose date strategy is another; no time writes no key, and a text or
+    /// a time that is no number is refused, not read or written as none.
+    @Test func aTimeIsWrittenToTheMillisecondAndATextIsRefused() throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let made = API.%[1]s(%[2]s: Date(timeIntervalSince1970: %[3]d.1234))
+        let written = try encoder.encode(made)
+        #expect(String(decoding: written, as: UTF8.self).contains(#""%[4]s":%[3]d123"#))
+        #expect(try decoder.decode(API.%[1]s.self, from: written).%[2]s == Date(timeIntervalSince1970: %[3]d.123))
+        // a Date holds this one a hair under its millisecond: a writer that drops the fraction writes ...819
+        #expect(try roundTripped(API.%[1]s.self, #"{"%[4]s":%[5]d}"#).contains(#""%[4]s":%[5]d"#))
+        #expect(try !String(decoding: encoder.encode(API.%[1]s()), as: UTF8.self).contains(#""%[4]s""#))
+        #expect(throws: EncodingError.self) { try encoder.encode(API.%[1]s(%[2]s: Date(timeIntervalSince1970: .infinity))) }
+        for text in [#""tomorrow""#, #""%[3]d123""#] {
+            #expect(throws: DecodingError.self, "\(text)") { try decoder.decode(API.%[1]s.self, from: Data("{\"%[4]s\":\(text)}".utf8)) }
+        }
+    }
+}
+`, s.name, f.name, madeTime.Unix(), f.wire, underItsMillisecond)
 	return b.Bytes()
 }
 
@@ -104,11 +129,14 @@ func (w wire) kotlinTest() []byte {
 package ` + integrationKotlinPackage + `
 
 import java.io.File
+import kotlin.time.Instant
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /**
@@ -146,7 +174,7 @@ class ApiWireTest {
 	for _, s := range w.structs {
 		fmt.Fprintf(&b, "    for (json in listOf(\"{}\", %q, unknownKey)) {\n      assertEquals(\"%s from $json\", %s, decoded(%s.serializer(), json))\n    }\n", nullObject(s), s.name, kotlinDefault(s.typ), s.name)
 	}
-	s, f := w.intField()
+	s, f := w.fieldOf(func(t reflect.Type) bool { return t.Kind() == reflect.Int })
 	fmt.Fprintf(&b, `  }
 
   /** The constructor takes no argument or one, the rest defaulting, and what it builds is a map key. */
@@ -156,22 +184,47 @@ class ApiWireTest {
     assertEquals("one", keys[%[1]s(%[2]s = 1L)])
     assertEquals("none", keys[%[1]s()])
   }
-}
 `, s.name, f.name)
+	s, f = w.fieldOf(isTime)
+	fmt.Fprintf(&b, `
+  /**
+   * A time the app made, finer than a millisecond, is written as its milliseconds since 1970 and
+   * read back as that millisecond; a text, of digits too, and a number with a fraction are refused,
+   * not read as none.
+   */
+  @Test
+  fun aTimeIsWrittenToTheMillisecondAndATextIsRefused() {
+    val made = %[1]s(%[2]s = Instant.fromEpochSeconds(%[3]dL, 123_400_000))
+    val written = ApiJson.encodeToJsonElement(%[1]s.serializer(), made).jsonObject
+    assertEquals(JsonPrimitive(%[3]d123L), written["%[4]s"])
+    assertEquals(Instant.fromEpochMilliseconds(%[3]d123L), ApiJson.decodeFromJsonElement(%[1]s.serializer(), written).%[2]s)
+    for (text in listOf("\"tomorrow\"", "\"%[3]d123\"", "%[3]d123.5")) {
+      assertThrows(text, IllegalArgumentException::class.java) { decoded(%[1]s.serializer(), "{\"%[4]s\":$text}") }
+    }
+  }
+}
+`, s.name, f.name, madeTime.Unix(), f.wire)
 	return b.Bytes()
 }
 
-// intField is the first field of Go type int and its struct, which each app's third test builds with that field as
-// the one argument.
-func (w wire) intField() (structType, field) {
+// underItsMillisecond is a time in milliseconds since 1970 that Swift's Date, a Double of seconds since 2001, gives
+// back as 71269749819.99994: Swift's writer rounds to the nearest millisecond, and its fourth test shows it with this.
+const underItsMillisecond = 71269749820
+
+// madeTime is the second of the time each app's fourth test makes, 123.4 milliseconds past it.
+var madeTime = time.Date(2026, time.December, 11, 8, 0, 0, 0, time.UTC)
+
+// fieldOf is the first field whose Go type is one the test asks for (an int, a Time), and its struct: an app's test
+// builds that struct with that field as the one argument.
+func (w wire) fieldOf(is func(reflect.Type) bool) (structType, field) {
 	for _, s := range w.structs {
 		for _, f := range s.fields {
-			if f.typ.Kind() == reflect.Int {
+			if is(f.typ) {
 				return s, f
 			}
 		}
 	}
-	panic("apigen: no integration type has an int field")
+	panic("apigen: no integration type has the field an app's test builds")
 }
 
 // nullObject is s with every key null, which each app reads as s's defaults.

@@ -36,9 +36,27 @@ token is the app's transport's business: the generated client functions call `AP
 app implements.
 
 The types may hold strings, bools, int and int64 (Swift `Int` and `Int64`, Kotlin `Long`; 64 bits on every server and
-phone these run on), float64, pointers, slices and named structs, each field with a `json` tag and each struct's name
-its own. `Generate` returns an error naming the type and field for any other shape, and for a Get method whose input
-has fields or that sits in a Config with Kotlin; `Write` and `Stale` return it too.
+phone these run on), float64, `apigen.Time`, pointers, slices and named structs, each field with a `json` tag and each
+struct's name its own. `Generate` returns an error naming the type and field for any other shape, and for a Get method
+whose input has fields or that sits in a Config with Kotlin; `Write` and `Stale` return it too.
+
+## Time
+
+A time crosses the API as an `apigen.Time`, the one type for it: `Generate` refuses a `time.Time` and names this one.
+
+```go
+type Visit struct {
+	At apigen.Time `json:"at"` // apigen.TimeOf(time.Now()) to fill it, v.At.Time() to read it
+}
+```
+
+On the wire it is the whole number of milliseconds since 1970 in UTC, `1796976000123`, which JavaScript's
+`Date.getTime()` gives and `new Date(ms)` takes; no time, the zero value, is `null`. `TimeOf` drops what is finer than
+a millisecond, so two Times of one millisecond are `==`. The apps hold a Swift `Date?` and a Kotlin
+`kotlin.time.Instant?`, `nil` and `null` for no time or a missing key; the generated code reads and writes the number
+itself, whatever date strategy the app's `JSONDecoder` has. A time the app made is written to the millisecond: Kotlin
+drops what is finer, and Swift, whose `Date` holds seconds as a `Double`, writes the nearest. A `*apigen.Time` and a
+`[]apigen.Time` are refused: the zero value is already no time, and no app has read a list of times.
 
 ## Use
 
@@ -64,16 +82,18 @@ func TestTheAppsWireCodeIsGeneratedFromAPI(t *testing.T) {
 
 ## Tests
 
-The wire format (JSON names, defaults for missing keys, number precision) is tested on this module's own types in
-`integration/`, whose fields hold every shape `Generate` takes; a test fails when it takes a shape no such field holds.
-Each number's sample is one a narrower reader changes (an odd int or int64 above 2^53, a float64 a third past an integer).
+The wire format (JSON names, defaults for missing keys, number precision, times) is tested on this module's own types
+in `integration/`, whose fields hold every shape `Generate` takes; a test fails when it takes a shape no such field
+holds. Each number's sample is one a narrower reader changes (an odd int or int64 above 2^53, a float64 a third past an
+integer, a time off the whole second).
 
 `./integration.sh [mac-ssh-host]` runs, and prints each as ran and passed, FAILED or NOT RUN:
 - Go: `go test`, in which every sample decodes into its Go type and encodes back the same, number for number;
 - Swift: `swift test` in `integration/swift` (here on macOS, else on the Mac given): every type decodes its sample and
-  encodes it back digit for digit, reads a missing, null or unknown key as its defaults, and is built by its
-  memberwise init with no argument and with one (an int) as distinct dictionary keys;
-- Kotlin: `./gradlew test` in `integration/kotlin`, the same three tests.
+  encodes it back digit for digit, reads a missing, null or unknown key as its defaults, is built by its memberwise
+  init with no argument and with one (an int) as distinct dictionary keys, and writes a time the app made to the
+  millisecond and refuses a text where a time goes;
+- Kotlin: `./gradlew test` in `integration/kotlin`, the same four tests.
 
 It exits non-zero unless all three ran and passed. `go test -update` rewrites the generated files under `integration/`
 and `testdata/`, and `go test` fails while they are stale.

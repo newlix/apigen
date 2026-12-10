@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
+	"slices"
 )
 
 func swiftType(t reflect.Type) string {
@@ -17,23 +18,27 @@ func swiftTypeOutsideAPI(t reflect.Type) string {
 }
 
 func swiftTypeWithPrefix(t reflect.Type, structPrefix string) string {
-	switch t.Kind() {
-	case reflect.String:
+	switch kindOf(t) {
+	case kindString:
 		return "String"
-	case reflect.Bool:
+	case kindBool:
 		return "Bool"
-	case reflect.Int:
+	case kindInt:
 		return "Int"
-	case reflect.Int64:
+	case kindInt64:
 		return "Int64"
-	case reflect.Float64:
+	case kindFloat64:
 		return "Double"
-	case reflect.Slice:
+	case kindTime:
+		// Foundation's, whatever the API names a type of its own
+		return "Foundation.Date?"
+	case kindSlice:
 		return "[" + swiftTypeWithPrefix(t.Elem(), structPrefix) + "]"
-	case reflect.Pointer:
+	case kindPointer:
 		return swiftTypeWithPrefix(t.Elem(), structPrefix) + "?"
-	case reflect.Struct:
+	case kindStruct:
 		return structPrefix + t.Name()
+	case kindUnreadable:
 	}
 	panic(fmt.Sprintf("apigen: no Swift type for %v", t))
 }
@@ -41,19 +46,20 @@ func swiftTypeWithPrefix(t reflect.Type, structPrefix string) string {
 // swiftDefault is what a missing or null key reads as: a field the server dropped keeps its zero value in an
 // installed app.
 func swiftDefault(t reflect.Type) string {
-	switch t.Kind() {
-	case reflect.String:
+	switch kindOf(t) {
+	case kindString:
 		return `""`
-	case reflect.Bool:
+	case kindBool:
 		return "false"
-	case reflect.Int, reflect.Int64, reflect.Float64:
+	case kindInt, kindInt64, kindFloat64:
 		return "0"
-	case reflect.Slice:
+	case kindSlice:
 		return "[]"
-	case reflect.Pointer:
+	case kindPointer, kindTime:
 		return "nil"
-	case reflect.Struct:
+	case kindStruct:
 		return ".init()"
+	case kindUnreadable:
 	}
 	panic(fmt.Sprintf("apigen: no Swift default for %v", t))
 }
@@ -105,13 +111,35 @@ public enum API {
 		b.WriteString("    public init(from decoder: Decoder) throws {\n        let c = try decoder.container(keyedBy: CodingKeys.self)\n        try self.init(\n")
 		for i, f := range s.fields {
 			sep := comma(i, len(s.fields))
-			if f.typ.Kind() == reflect.Pointer {
+			switch kindOf(f.typ) {
+			case kindTime:
+				fmt.Fprintf(&b, "            %s: c.time(forKey: .%s)%s\n", f.name, f.name, sep)
+			case kindPointer:
 				fmt.Fprintf(&b, "            %s: c.decodeIfPresent(%s.self, forKey: .%s)%s\n", f.name, swiftTypeOutsideAPI(f.typ.Elem()), f.name, sep)
-				continue
+			case kindString, kindBool, kindInt, kindInt64, kindFloat64, kindStruct, kindSlice, kindUnreadable:
+				fmt.Fprintf(&b, "            %s: c.decodeIfPresent(%s.self, forKey: .%s) ?? %s%s\n", f.name, swiftTypeOutsideAPI(f.typ), f.name, swiftDefault(f.typ), sep)
 			}
-			fmt.Fprintf(&b, "            %s: c.decodeIfPresent(%s.self, forKey: .%s) ?? %s%s\n", f.name, swiftTypeOutsideAPI(f.typ), f.name, swiftDefault(f.typ), sep)
 		}
-		b.WriteString("        )\n    }\n}\n\n")
+		b.WriteString("        )\n    }\n")
+		if hasTime(s) {
+			b.WriteString("\n    /// Each field as Swift writes it for a type with no time, and each time by encode(time:forKey:).\n")
+			b.WriteString("    public func encode(to encoder: Encoder) throws {\n        var c = encoder.container(keyedBy: CodingKeys.self)\n")
+			for _, f := range s.fields {
+				switch kindOf(f.typ) {
+				case kindTime:
+					fmt.Fprintf(&b, "        try c.encode(time: %s, forKey: .%s)\n", f.name, f.name)
+				case kindPointer:
+					fmt.Fprintf(&b, "        try c.encodeIfPresent(%s, forKey: .%s)\n", f.name, f.name)
+				case kindString, kindBool, kindInt, kindInt64, kindFloat64, kindStruct, kindSlice, kindUnreadable:
+					fmt.Fprintf(&b, "        try c.encode(%s, forKey: .%s)\n", f.name, f.name)
+				}
+			}
+			b.WriteString("    }\n")
+		}
+		b.WriteString("}\n\n")
+	}
+	if slices.ContainsFunc(g.structs, hasTime) {
+		b.WriteString(swiftTimeCoding)
 	}
 	if g.cfg.hasGet() {
 		b.WriteString(`/// Sends one call: POST path + method with the input as JSON, or GET
@@ -145,6 +173,31 @@ public protocol APITransport: Sendable {
 	b.WriteString("}\n")
 	return b.Bytes()
 }
+
+// swiftTimeCoding reads and writes a time as the number Go's Time writes, whatever date strategy the app's JSONDecoder
+// and JSONEncoder have. Writing rounds: a Date holds seconds as a Double, and the nearest millisecond is the one read.
+const swiftTimeCoding = `private extension KeyedDecodingContainer {
+    /// A time as the server writes it, the milliseconds since 1970; a missing
+    /// or null key is no time.
+    func time(forKey key: Key) throws -> Date? {
+        guard let milliseconds = try decodeIfPresent(Int64.self, forKey: key) else { return nil }
+        return Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    }
+}
+
+private extension KeyedEncodingContainer {
+    /// A time to its nearest millisecond; no time writes no key, and a time
+    /// that is no number of milliseconds (infinite, not a number) is refused.
+    mutating func encode(time: Date?, forKey key: Key) throws {
+        guard let time else { return }
+        guard let milliseconds = Int64(exactly: (time.timeIntervalSince1970 * 1000).rounded()) else {
+            throw EncodingError.invalidValue(time, .init(codingPath: codingPath + [key], debugDescription: "\(time.timeIntervalSince1970) seconds since 1970 is no time the API holds"))
+        }
+        try encode(milliseconds, forKey: key)
+    }
+}
+
+`
 
 // comma separates the i-th of n arguments from the next.
 func comma(i, n int) string {

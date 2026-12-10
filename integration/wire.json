@@ -14,7 +14,7 @@
     "shelves": [
       {
         "heights": [
-          57.333333333333336
+          59.333333333333336
         ],
         "labels": [
           "ListShelvesOutput.shelves[0].labels[0]"
@@ -23,8 +23,7 @@
         "notes": [
           {
             "body": "ListShelvesOutput.shelves[0].notes[0].body",
-            "created_at": 9007199254741017,
-            "edited_at": 9007199254741023,
+            "due": 1797206700030,
             "edits": [
               9007199254741027
             ],
@@ -32,6 +31,8 @@
               true
             ],
             "id": "ListShelvesOutput.shelves[0].notes[0].id",
+            "length": 9007199254741017,
+            "limit": 9007199254741023,
             "locked": true,
             "marks": [
               9007199254741049
@@ -46,95 +47,98 @@
             "words": 9007199254741041
           }
         ],
-        "rating": 55.333333333333336,
+        "opened": 1797887734116,
+        "rating": 57.333333333333336,
         "rows": [
           [
             {
               "body": "ListShelvesOutput.shelves[0].rows[0][0].body",
-              "created_at": 9007199254741125,
-              "edited_at": 9007199254741131,
+              "due": 1797650164086,
               "edits": [
-                9007199254741135
+                9007199254741139
               ],
               "flags": [
                 true
               ],
               "id": "ListShelvesOutput.shelves[0].rows[0][0].id",
+              "length": 9007199254741129,
+              "limit": 9007199254741135,
               "locked": true,
               "marks": [
-                9007199254741157
+                9007199254741161
               ],
               "pinned": true,
-              "revision": 9007199254741127,
+              "revision": 9007199254741131,
               "tags": [
                 "ListShelvesOutput.shelves[0].rows[0][0].tags[0]"
               ],
               "title": "ListShelvesOutput.shelves[0].rows[0][0].title",
-              "views": 9007199254741153,
-              "words": 9007199254741149
+              "views": 9007199254741157,
+              "words": 9007199254741153
             }
           ]
         ],
         "slots": [
           {
             "body": "ListShelvesOutput.shelves[0].slots[0].body",
-            "created_at": 9007199254741175,
-            "edited_at": 9007199254741181,
+            "due": 1797856058112,
             "edits": [
-              9007199254741185
+              9007199254741191
             ],
             "flags": [
               true
             ],
             "id": "ListShelvesOutput.shelves[0].slots[0].id",
+            "length": 9007199254741181,
+            "limit": 9007199254741187,
             "locked": true,
             "marks": [
-              9007199254741207
+              9007199254741213
             ],
             "pinned": true,
-            "revision": 9007199254741177,
+            "revision": 9007199254741183,
             "tags": [
               "ListShelvesOutput.shelves[0].slots[0].tags[0]"
             ],
             "title": "ListShelvesOutput.shelves[0].slots[0].title",
-            "views": 9007199254741203,
-            "words": 9007199254741199
+            "views": 9007199254741209,
+            "words": 9007199254741205
           }
         ],
         "subtitle": "ListShelvesOutput.shelves[0].subtitle",
         "top": {
           "body": "ListShelvesOutput.shelves[0].top.body",
-          "created_at": 9007199254741065,
-          "edited_at": 9007199254741071,
+          "due": 1797404675055,
           "edits": [
-            9007199254741075
+            9007199254741077
           ],
           "flags": [
             true
           ],
           "id": "ListShelvesOutput.shelves[0].top.id",
+          "length": 9007199254741067,
+          "limit": 9007199254741073,
           "locked": true,
           "marks": [
-            9007199254741097
+            9007199254741099
           ],
           "pinned": true,
-          "revision": 9007199254741067,
+          "revision": 9007199254741069,
           "tags": [
             "ListShelvesOutput.shelves[0].top.tags[0]"
           ],
           "title": "ListShelvesOutput.shelves[0].top.title",
-          "views": 9007199254741093,
-          "words": 9007199254741089
+          "views": 9007199254741095,
+          "words": 9007199254741091
         },
-        "weight": 53.333333333333336
+        "weight": 55.333333333333336
       }
     ],
     "url_path": "ListShelvesOutput.url_path"
   },
   "Note": {
     "body": "Note.body",
-    "created_at": 9007199254741007,
-    "edited_at": 9007199254741013,
+    "due": 1797167105025,
     "edits": [
       9007199254741017
     ],
@@ -142,6 +146,8 @@
       true
     ],
     "id": "Note.id",
+    "length": 9007199254741007,
+    "limit": 9007199254741013,
     "locked": true,
     "marks": [
       9007199254741039
@@ -158,8 +164,7 @@
   "PutNoteInput": {
     "note": {
       "body": "PutNoteInput.note.body",
-      "created_at": 9007199254741009,
-      "edited_at": 9007199254741015,
+      "due": 1797175024026,
       "edits": [
         9007199254741019
       ],
@@ -167,6 +172,8 @@
         true
       ],
       "id": "PutNoteInput.note.id",
+      "length": 9007199254741009,
+      "limit": 9007199254741015,
       "locked": true,
       "marks": [
         9007199254741041
@@ -185,7 +192,7 @@
   "PutNoteOutput": {
     "shelf": {
       "heights": [
-        56.333333333333336
+        58.333333333333336
       ],
       "labels": [
         "PutNoteOutput.shelf.labels[0]"
@@ -194,8 +201,7 @@
       "notes": [
         {
           "body": "PutNoteOutput.shelf.notes[0].body",
-          "created_at": 9007199254741015,
-          "edited_at": 9007199254741021,
+          "due": 1797198781029,
           "edits": [
             9007199254741025
           ],
@@ -203,6 +209,8 @@
             true
           ],
           "id": "PutNoteOutput.shelf.notes[0].id",
+          "length": 9007199254741015,
+          "limit": 9007199254741021,
           "locked": true,
           "marks": [
             9007199254741047
@@ -217,92 +225,96 @@
           "words": 9007199254741039
         }
       ],
-      "rating": 54.333333333333336,
+      "opened": 1797879815115,
+      "rating": 56.333333333333336,
       "rows": [
         [
           {
             "body": "PutNoteOutput.shelf.rows[0][0].body",
-            "created_at": 9007199254741123,
-            "edited_at": 9007199254741129,
+            "due": 1797642245085,
             "edits": [
-              9007199254741133
+              9007199254741137
             ],
             "flags": [
               true
             ],
             "id": "PutNoteOutput.shelf.rows[0][0].id",
+            "length": 9007199254741127,
+            "limit": 9007199254741133,
             "locked": true,
             "marks": [
-              9007199254741155
+              9007199254741159
             ],
             "pinned": true,
-            "revision": 9007199254741125,
+            "revision": 9007199254741129,
             "tags": [
               "PutNoteOutput.shelf.rows[0][0].tags[0]"
             ],
             "title": "PutNoteOutput.shelf.rows[0][0].title",
-            "views": 9007199254741151,
-            "words": 9007199254741147
+            "views": 9007199254741155,
+            "words": 9007199254741151
           }
         ]
       ],
       "slots": [
         {
           "body": "PutNoteOutput.shelf.slots[0].body",
-          "created_at": 9007199254741173,
-          "edited_at": 9007199254741179,
+          "due": 1797848139111,
           "edits": [
-            9007199254741183
+            9007199254741189
           ],
           "flags": [
             true
           ],
           "id": "PutNoteOutput.shelf.slots[0].id",
+          "length": 9007199254741179,
+          "limit": 9007199254741185,
           "locked": true,
           "marks": [
-            9007199254741205
+            9007199254741211
           ],
           "pinned": true,
-          "revision": 9007199254741175,
+          "revision": 9007199254741181,
           "tags": [
             "PutNoteOutput.shelf.slots[0].tags[0]"
           ],
           "title": "PutNoteOutput.shelf.slots[0].title",
-          "views": 9007199254741201,
-          "words": 9007199254741197
+          "views": 9007199254741207,
+          "words": 9007199254741203
         }
       ],
       "subtitle": "PutNoteOutput.shelf.subtitle",
       "top": {
         "body": "PutNoteOutput.shelf.top.body",
-        "created_at": 9007199254741063,
-        "edited_at": 9007199254741069,
+        "due": 1797396756054,
         "edits": [
-          9007199254741073
+          9007199254741075
         ],
         "flags": [
           true
         ],
         "id": "PutNoteOutput.shelf.top.id",
+        "length": 9007199254741065,
+        "limit": 9007199254741071,
         "locked": true,
         "marks": [
-          9007199254741095
+          9007199254741097
         ],
         "pinned": true,
-        "revision": 9007199254741065,
+        "revision": 9007199254741067,
         "tags": [
           "PutNoteOutput.shelf.top.tags[0]"
         ],
         "title": "PutNoteOutput.shelf.top.title",
-        "views": 9007199254741091,
-        "words": 9007199254741087
+        "views": 9007199254741093,
+        "words": 9007199254741089
       },
-      "weight": 52.333333333333336
+      "weight": 54.333333333333336
     }
   },
   "Shelf": {
     "heights": [
-      55.333333333333336
+      57.333333333333336
     ],
     "labels": [
       "Shelf.labels[0]"
@@ -311,8 +323,7 @@
     "notes": [
       {
         "body": "Shelf.notes[0].body",
-        "created_at": 9007199254741013,
-        "edited_at": 9007199254741019,
+        "due": 1797190862028,
         "edits": [
           9007199254741023
         ],
@@ -320,6 +331,8 @@
           true
         ],
         "id": "Shelf.notes[0].id",
+        "length": 9007199254741013,
+        "limit": 9007199254741019,
         "locked": true,
         "marks": [
           9007199254741045
@@ -334,86 +347,90 @@
         "words": 9007199254741037
       }
     ],
-    "rating": 53.333333333333336,
+    "opened": 1797871896114,
+    "rating": 55.333333333333336,
     "rows": [
       [
         {
           "body": "Shelf.rows[0][0].body",
-          "created_at": 9007199254741121,
-          "edited_at": 9007199254741127,
+          "due": 1797634326084,
           "edits": [
-            9007199254741131
+            9007199254741135
           ],
           "flags": [
             true
           ],
           "id": "Shelf.rows[0][0].id",
+          "length": 9007199254741125,
+          "limit": 9007199254741131,
           "locked": true,
           "marks": [
-            9007199254741153
+            9007199254741157
           ],
           "pinned": true,
-          "revision": 9007199254741123,
+          "revision": 9007199254741127,
           "tags": [
             "Shelf.rows[0][0].tags[0]"
           ],
           "title": "Shelf.rows[0][0].title",
-          "views": 9007199254741149,
-          "words": 9007199254741145
+          "views": 9007199254741153,
+          "words": 9007199254741149
         }
       ]
     ],
     "slots": [
       {
         "body": "Shelf.slots[0].body",
-        "created_at": 9007199254741171,
-        "edited_at": 9007199254741177,
+        "due": 1797840220110,
         "edits": [
-          9007199254741181
+          9007199254741187
         ],
         "flags": [
           true
         ],
         "id": "Shelf.slots[0].id",
+        "length": 9007199254741177,
+        "limit": 9007199254741183,
         "locked": true,
         "marks": [
-          9007199254741203
+          9007199254741209
         ],
         "pinned": true,
-        "revision": 9007199254741173,
+        "revision": 9007199254741179,
         "tags": [
           "Shelf.slots[0].tags[0]"
         ],
         "title": "Shelf.slots[0].title",
-        "views": 9007199254741199,
-        "words": 9007199254741195
+        "views": 9007199254741205,
+        "words": 9007199254741201
       }
     ],
     "subtitle": "Shelf.subtitle",
     "top": {
       "body": "Shelf.top.body",
-      "created_at": 9007199254741061,
-      "edited_at": 9007199254741067,
+      "due": 1797388837053,
       "edits": [
-        9007199254741071
+        9007199254741073
       ],
       "flags": [
         true
       ],
       "id": "Shelf.top.id",
+      "length": 9007199254741063,
+      "limit": 9007199254741069,
       "locked": true,
       "marks": [
-        9007199254741093
+        9007199254741095
       ],
       "pinned": true,
-      "revision": 9007199254741063,
+      "revision": 9007199254741065,
       "tags": [
         "Shelf.top.tags[0]"
       ],
       "title": "Shelf.top.title",
-      "views": 9007199254741089,
-      "words": 9007199254741085
+      "views": 9007199254741091,
+      "words": 9007199254741087
     },
-    "weight": 51.333333333333336
+    "weight": 53.333333333333336
   }
 }
