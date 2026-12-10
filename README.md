@@ -84,10 +84,12 @@ and `testdata/`, and `go test` fails while they are stale.
 go tool -modfile=tools.mod golangci-lint fmt --diff
 go tool -modfile=tools.mod golangci-lint run ./...
 go tool -modfile=tools.mod govulncheck ./...
+go vet -vettool="$(go tool -modfile=tools.mod -n globalwrites)" ./...
 go test -count=1 ./...
 ./integration.sh <mac-ssh-host>
 ```
 
 govulncheck refuses a known vulnerability in a function the module reaches, the standard library's at the Go that
-builds or a dependency's; it asks vuln.go.dev, so the gate needs the network. The tools' requirements are in
-`tools.mod`, so a module that requires this one does not take them on.
+builds or a dependency's; it asks vuln.go.dev, so the gate needs the network. globalwrites refuses a write to a
+package-level variable, tests' included; an exception carries `//globalwrites:allow` and its reason at the declaration.
+The tools' requirements are in `tools.mod`, so a module that requires this one does not take them on.
