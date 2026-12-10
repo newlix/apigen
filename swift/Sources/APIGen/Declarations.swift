@@ -17,6 +17,8 @@ struct Declared {
 /// A stored instance property.
 struct Property {
   let name: String
+  /// Whether the source writes the name between backticks, as a Swift keyword must be.
+  let isEscaped: Bool
   /// nil when no type is written after the property's own name (`var count = 0`, the `a` of `var a, b: Int`).
   let type: Written?
   /// What it is written as, for a refusal's words.
@@ -36,8 +38,8 @@ struct KeyCase {
 indirect enum Written: Equatable {
   case string
   case bool
-  /// Int and Int64, which the apps read alike.
-  case integer
+  case int
+  case int64
   case double
   case date
   case named(String)
@@ -66,7 +68,8 @@ indirect enum Written: Equatable {
     switch name {
     case "String": self = .string
     case "Bool": self = .bool
-    case "Int", "Int64": self = .integer
+    case "Int": self = .int
+    case "Int64": self = .int64
     case "Double": self = .double
     case "Date": self = .date
     default: self = .named(name)
@@ -74,11 +77,17 @@ indirect enum Written: Equatable {
   }
 }
 
-/// What one source declares: every struct at any depth, in the order it declares them, and what the extensions add
-/// to a struct by its name.
+/// What one source declares: every struct at any depth, in the order it declares them, and where it extends a type,
+/// by the type's name.
 struct Scan {
   var structs: [Declared] = []
-  var extensions: [Declared] = []
+  var extensions: [Extension] = []
+}
+
+struct Extension {
+  let name: String
+  let file: String
+  let line: Int
 }
 
 /// nil when the source does not parse as Swift.
@@ -108,18 +117,18 @@ private final class Collector: SyntaxVisitor {
     if node.genericParameterClause != nil {
       declared.problems.append("is generic; the apps read a struct whose every field has one type")
     }
-    read(node.memberBlock.members, into: &declared)
+    for member in node.memberBlock.members {
+      read(member.decl, into: &declared)
+    }
     found.structs.append(declared)
     return .visitChildren
   }
 
   override func visit(_ node: ExtensionDeclSyntax) -> SyntaxVisitorContinueKind {
-    // `extension Scope.Note` adds to Note, as a nested struct is found by its own name
+    // `extension Scope.Note` extends Note, as a nested struct is found by its own name
     let name =
       node.extendedType.trimmedDescription.split(separator: ".").last.map(String.init) ?? ""
-    var added = Declared(name: name, file: file, line: line(of: node))
-    read(node.memberBlock.members, into: &added)
-    found.extensions.append(added)
+    found.extensions.append(Extension(name: name, file: file, line: line(of: node)))
     return .visitChildren
   }
 
@@ -127,60 +136,64 @@ private final class Collector: SyntaxVisitor {
     node.startLocation(converter: lines).line
   }
 
-  private func read(_ members: MemberBlockItemListSyntax, into declared: inout Declared) {
-    for member in members {
-      if let variable = member.decl.as(VariableDeclSyntax.self) {
-        read(variable, into: &declared)
-      } else if let keys = member.decl.as(EnumDeclSyntax.self), keys.name.text == "CodingKeys" {
-        let isOfStrings = keys.inheritanceClause?.inheritedTypes.contains {
-          $0.type.trimmedDescription == "String"
-        }
-        if isOfStrings != true {
-          declared.problems.append(
-            "'s CodingKeys is not an enum of String raw values; write enum CodingKeys: String, CodingKey"
-          )
-        }
-        declared.codingKeys = cases(of: keys)
-      } else if let alias = member.decl.as(TypeAliasDeclSyntax.self),
-        alias.name.text == "CodingKeys"
-      {
-        declared.problems.append(
-          "names its CodingKeys by a typealias; declare enum CodingKeys: String, CodingKey in the struct"
-        )
-      } else if member.decl.is(IfConfigDeclSyntax.self) {
-        declared.problems.append("has members under #if; the apps read one set of fields")
-      } else if let initializer = member.decl.as(InitializerDeclSyntax.self),
-        initializer.signature.parameterClause.parameters.first?.firstName.text == "from",
-        initializer.signature.parameterClause.parameters.count == 1
-      {
-        declared.problems.append(
-          "writes its own init(from:); the apps read the JSON Swift synthesizes")
-      } else if let function = member.decl.as(FunctionDeclSyntax.self),
-        function.name.text == "encode",
-        function.signature.parameterClause.parameters.first?.firstName.text == "to"
-      {
-        declared.problems.append(
-          "writes its own encode(to:); the apps read the JSON Swift synthesizes")
+  /// A schema struct holds stored properties, a CodingKeys enum and nested structs; any other member is a problem,
+  /// as nothing compiles the schema and the generated type would not have it.
+  private func read(_ member: DeclSyntax, into declared: inout Declared) {
+    if let variable = member.as(VariableDeclSyntax.self) {
+      read(variable, into: &declared)
+    } else if let keys = member.as(EnumDeclSyntax.self), keys.name.text == "CodingKeys" {
+      let isOfStrings = keys.inheritanceClause?.inheritedTypes.contains {
+        $0.type.trimmedDescription == "String"
       }
+      if isOfStrings != true {
+        declared.problems.append(
+          "'s CodingKeys is not an enum of String raw values; write enum CodingKeys: String, CodingKey"
+        )
+      }
+      declared.codingKeys = cases(of: keys)
+    } else if let alias = member.as(TypeAliasDeclSyntax.self), alias.name.text == "CodingKeys" {
+      declared.problems.append(
+        "names its CodingKeys by a typealias; declare enum CodingKeys: String, CodingKey in the struct"
+      )
+    } else if !member.is(StructDeclSyntax.self) {
+      let what: String =
+        if member.is(IfConfigDeclSyntax.self) {
+          "members under #if"
+        } else if let function = member.as(FunctionDeclSyntax.self) {
+          "the function \(function.name.text)"
+        } else if member.is(InitializerDeclSyntax.self) {
+          "an init"
+        } else {
+          "the member `\(member.trimmedDescription.prefix { $0 != "{" && $0 != "\n" }.trimmingCharacters(in: .whitespaces))`"
+        }
+      declared.problems.append("has \(what); \(holds)")
     }
   }
 
+  private let holds =
+    "a schema struct holds stored properties, a CodingKeys enum and nested structs, nothing else"
+
   private func read(_ variable: VariableDeclSyntax, into declared: inout Declared) {
-    if variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) }) {
-      return
-    }
     let attributes = variable.attributes.map(\.trimmedDescription)
-    for binding in variable.bindings where !isComputed(binding.accessorBlock) {
-      let name = binding.pattern.trimmedDescription.filter { $0 != "`" }
-      if variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.lazy) }) {
+    for binding in variable.bindings {
+      let written = binding.pattern.trimmedDescription
+      let name = written.filter { $0 != "`" }
+      if variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) }) {
+        declared.problems.append("has the static property \(name); \(holds)")
+      } else if isComputed(binding.accessorBlock) {
+        declared.problems.append("has the computed property \(name); \(holds)")
+      } else if variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.lazy) }) {
+        declared.problems.append("has the lazy property \(name); \(holds)")
+      } else if binding.initializer != nil {
         declared.problems.append(
-          "has the lazy property \(name), which Swift leaves out of the JSON; make it a plain var")
+          "gives \(name) an initial value; a missing key reads as the type's zero value, so the schema writes none"
+        )
       }
       let type = binding.typeAnnotation?.type
       declared.properties.append(
         Property(
-          name: name, type: type.map(Written.init), typeText: type?.trimmedDescription ?? "",
-          attributes: attributes))
+          name: name, isEscaped: written.hasPrefix("`"), type: type.map(Written.init),
+          typeText: type?.trimmedDescription ?? "", attributes: attributes))
     }
   }
 

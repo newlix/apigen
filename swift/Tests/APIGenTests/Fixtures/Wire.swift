@@ -1,10 +1,9 @@
 import Foundation
 
-// The module's own wire types, the Swift of the Go module's Note, Shelf and the rest (apigen_test.go): every shape
-// generate takes. The tests read this file as the generator's source, and encode its types to compare the JSON names
-// Swift writes with the ones generated.
+// The module's own schema, the Swift of the Go module's Note, Shelf and the rest (apigen_test.go): every shape generate
+// takes. The tests read this file as the generator's source.
 
-struct Note: Codable {
+struct Note {
   var id: String
   var body: String
   var pinned: Bool
@@ -22,7 +21,7 @@ struct Note: Codable {
   var due: Date?
 }
 
-struct Shelf: Codable {
+struct Shelf {
   var name: String
   var notes: [Note]
   var top: Note?
@@ -36,18 +35,18 @@ struct Shelf: Codable {
   var subtitle: String??
 }
 
-struct PutNoteInput: Codable {
+struct PutNoteInput {
   var note: Note
   var shelf: String
 }
 
-struct PutNoteOutput: Codable {
+struct PutNoteOutput {
   var shelf: Shelf
 }
 
-struct ListShelvesInput: Codable {}
+struct ListShelvesInput {}
 
-struct ListShelvesOutput: Codable {
+struct ListShelvesOutput {
   var shelves: [Shelf]
   var urlPath: String
   var marker: Extra
@@ -63,9 +62,9 @@ struct ListShelvesOutput: Codable {
   }
 }
 
-struct ErrorBody: Codable {
+struct ErrorBody {
   var code: String
   var message: String
 }
 
-struct Extra: Codable {}
+struct Extra {}

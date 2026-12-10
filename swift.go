@@ -127,11 +127,11 @@ public enum API {
 			for _, f := range s.fields {
 				switch kindOf(f.typ) {
 				case kindTime:
-					fmt.Fprintf(&b, "        try c.encode(time: %s, forKey: .%s)\n", f.name, f.name)
+					fmt.Fprintf(&b, "        try c.encode(time: self.%s, forKey: .%s)\n", f.name, f.name)
 				case kindPointer:
-					fmt.Fprintf(&b, "        try c.encodeIfPresent(%s, forKey: .%s)\n", f.name, f.name)
+					fmt.Fprintf(&b, "        try c.encodeIfPresent(self.%s, forKey: .%s)\n", f.name, f.name)
 				case kindString, kindBool, kindInt, kindInt64, kindFloat64, kindStruct, kindSlice, kindUnreadable:
-					fmt.Fprintf(&b, "        try c.encode(%s, forKey: .%s)\n", f.name, f.name)
+					fmt.Fprintf(&b, "        try c.encode(self.%s, forKey: .%s)\n", f.name, f.name)
 				}
 			}
 			b.WriteString("    }\n")

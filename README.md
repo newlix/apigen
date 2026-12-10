@@ -100,10 +100,21 @@ and `testdata/`, and `go test` fails while they are stale.
 
 ## Swift
 
-`Package.swift` and `swift/` are apigen for an API whose types are Swift's: the server and its Swift apps share those
-types' module, and `APIGen` writes the Kotlin app's side from their source. It reads the Swift files under
-`Config.swiftDir` as syntax: each struct's stored properties are its fields, a property's JSON name is its raw value
-in the struct's `CodingKeys`, else its own name, and `Config` names the methods' and the other root types by name.
+`Package.swift` and `swift/` are apigen for a repository whose server is Swift. The API's types are written once as a
+schema, plain Swift structs in a folder no target compiles, and `APIGen` writes both files from it: the Swift file the
+server and the Swift apps compile, and the Kotlin file. It reads the schema as syntax: each struct's stored properties
+are its fields, a property's JSON name is its own name (or its raw value in a `CodingKeys` enum the struct declares),
+and `Config` names the methods' and the other root types by name.
+
+```swift
+// Schema/Note.swift
+import Foundation
+
+struct Note {
+  var id: String
+  var due: Date?
+}
+```
 
 ```swift
 // Sources/apigen/main.swift, a small executable of the repository, as cmd/apigen is for Go
@@ -112,22 +123,23 @@ import Foundation
 
 let config = Config(
   methods: [Method(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput")],
-  types: ["ErrorBody"], pathPrefix: "v1/", swiftDir: "Sources/Wire/",
-  kotlinFile: "android/app/src/main/java/app/api/Api.generated.kt", kotlinPackage: "app.api")
+  types: ["ErrorBody"], pathPrefix: "v1/", schemaDir: "Schema/", swiftFile: "Sources/API/API.generated.swift",
+  kotlin: Kotlin(file: "android/app/src/main/java/app/api/Api.generated.kt", package: "app.api"))
 try write(config, root: URL(fileURLWithPath: "."))
 ```
 
 A test of the repository holds the same `Config` and expects `try staleFiles(config, root:)` to be empty, so a
-Kotlin file that differs from what the Swift types generate fails the build.
+generated file that differs from what the schema generates fails the build.
 
 A field holds `String`, `Bool`, `Int`, `Int64`, `Double`, `Date?` (a time, as above: `nil` is no time), `T?`, `[T]` or a
-struct of those sources, found by its own name wherever it is declared; a computed or static property is no field.
-`generate` refuses any other type, and a struct whose JSON is not what its stored properties say (generic, a lazy
-property, members under `#if`, its own `init(from:)` or `encode(to:)`), naming the type and the field. A Kotlin hard
-keyword is written between backticks. The Kotlin it writes for `swift/Tests/APIGenTests/Fixtures/Wire.swift` is, after
-the first line, the bytes the Go module writes for the same types in Go, so the Kotlin wire tests above are its tests
-too. It does not yet write the Swift side's coding (a missing key as the default, a time as milliseconds): until it
-does, no Swift type writes the JSON the Kotlin reads, and the Go module's generated Swift is the model for it.
+struct of the schema, found by its own name wherever it is declared. A schema struct holds stored properties, a
+`CodingKeys` enum and nested structs, nothing else: `generate` refuses any other member (a function, an init, a
+computed or static property, an initial value), an extension of it, any other type, and a struct that holds itself
+with no list between, naming the type and the field. A word Swift or Kotlin reserves is written between backticks.
+`kotlin: nil` writes no Kotlin file, and a `Method` with `isGet: true` is sent as a GET with no body (Swift only). The
+two files it writes for `swift/Tests/APIGenTests/Fixtures/Wire.swift` are, apart from the lines that name the
+generator and its source, the bytes the Go module writes for the same types in Go, so the wire tests above are its
+tests too.
 
 ## Gate
 

@@ -3,7 +3,8 @@
 indirect enum Wire: Equatable {
   case string
   case bool
-  case integer
+  case int
+  case int64
   case double
   /// A `Date?`: the milliseconds since 1970 on the wire, null for no time.
   case time
@@ -11,19 +12,30 @@ indirect enum Wire: Equatable {
   case list(Wire)
   case optional(Wire)
 
+  /// The struct the type holds through optionals alone, which Swift stores inside the holder.
+  var heldWithNoList: String? {
+    switch self {
+    case .structure(let name): name
+    case .optional(let inner): inner.heldWithNoList
+    case .string, .bool, .int, .int64, .double, .time, .list: nil
+    }
+  }
+
   /// The struct a field holds under its lists and optionals, if it holds one.
   var structure: String? {
     switch self {
     case .structure(let name): name
     case .list(let inner), .optional(let inner): inner.structure
-    case .string, .bool, .integer, .double, .time: nil
+    case .string, .bool, .int, .int64, .double, .time: nil
     }
   }
 }
 
 struct Field: Equatable {
-  /// The apps' property name, the Swift property's own.
+  /// The apps' property name, the schema property's own.
   let name: String
+  /// Whether the schema writes the name between backticks, as Swift must for a keyword.
+  let isEscaped: Bool
   let jsonName: String
   let type: Wire
 }
@@ -35,24 +47,26 @@ struct Structure: Equatable {
   var hasTime: Bool { fields.contains { $0.type == .time } }
 }
 
-/// The names a struct of the API cannot take: the types a field's type is read as, and the types the Kotlin file
-/// names without their package.
-private let takenNames: Set<String> = [
-  "String", "Bool", "Int", "Int64", "Double", "Date",
+/// The names a struct of the API cannot take: the types a field's type is read as, and the types the generated files
+/// name without their module or package.
+let takenNames: Set<String> = [
+  // the Swift file
+  "String", "Bool", "Int", "Int64", "Double", "Date", "API", "APITransport", "CodingKeys",
+  "CodingKey", "Decoder",
+  "Encoder", "Codable", "Hashable", "Sendable", "Foundation", "Type", "Protocol",
+  // the Kotlin file
   "Boolean", "Long", "List", "Json", "KSerializer", "SerialName", "Serializable",
   "SerialDescriptor",
-  "PrimitiveSerialDescriptor", "PrimitiveKind", "Decoder", "Encoder", "JsonDecoder", "ApiJson",
-  "ApiTimeSerializer",
+  "PrimitiveSerialDescriptor", "PrimitiveKind", "JsonDecoder", "ApiJson", "ApiTimeSerializer",
   "ApiTransport",
 ]
 
 /// Every struct reachable from the roots, each after the structs it holds, so the generated file reads leaves first.
-func structures(roots: [String], sources: [(file: String, text: String)], swiftDir: String)
+func structures(roots: [String], sources: [(file: String, text: String)], schemaDir: String)
   throws(Refusal)
   -> [Structure]
 {
-  var walk = Walk(swiftDir: swiftDir)
-  var extensions: [Declared] = []
+  var walk = Walk(schemaDir: schemaDir)
   for source in sources {
     guard let found = scan(source.text, file: source.file) else {
       throw Refusal("\(source.file) does not parse as Swift")
@@ -60,28 +74,59 @@ func structures(roots: [String], sources: [(file: String, text: String)], swiftD
     for declared in found.structs {
       walk.declared[declared.name, default: []].append(declared)
     }
-    extensions += found.extensions
-  }
-  for added in extensions {
-    for index in (walk.declared[added.name] ?? []).indices {
-      walk.declared[added.name]?[index].problems += added.problems
-      if let keys = added.codingKeys {
-        walk.declared[added.name]?[index].codingKeys = keys
-      }
+    for added in found.extensions where walk.extensions[added.name] == nil {
+      walk.extensions[added.name] = added
     }
   }
   for root in roots {
     guard let declaration = try walk.declaration(named: root) else {
-      throw Refusal("the root \(root) is not a struct declared under \(swiftDir)")
+      throw Refusal("the root \(root) is not a struct declared under \(schemaDir)")
     }
     try walk.visit(declaration)
+  }
+  if let cycle = cycle(in: walk.found) {
+    throw Refusal(
+      "\(cycle.joined(separator: " holds ")) with no list between, and a Swift struct cannot hold itself; hold it in a list"
+    )
   }
   return walk.found
 }
 
+/// The first struct that holds itself through fields and optionals alone, with the structs on the way back to it.
+private func cycle(in structures: [Structure]) -> [String]? {
+  var held: [String: [String]] = [:]
+  for structure in structures {
+    held[structure.name] = structure.fields.compactMap { $0.type.heldWithNoList }
+  }
+  var done: Set<String> = []
+  func search(_ name: String, path: [String]) -> [String]? {
+    if let start = path.firstIndex(of: name) {
+      return Array(path[start...]) + [name]
+    }
+    if done.contains(name) {
+      return nil
+    }
+    for inner in held[name] ?? [] {
+      if let found = search(inner, path: path + [name]) {
+        return found
+      }
+    }
+    done.insert(name)
+    return nil
+  }
+  for structure in structures {
+    if let found = search(structure.name, path: []) {
+      return found
+    }
+  }
+  return nil
+}
+
 private struct Walk {
-  let swiftDir: String
+  let schemaDir: String
   var declared: [String: [Declared]] = [:]
+  /// The first extension of each name.
+  var extensions: [String: Extension] = [:]
   var seen: Set<String> = []
   var found: [Structure] = []
 
@@ -102,6 +147,16 @@ private struct Walk {
       return
     }
     seen.insert(name)
+    if name.contains("`") {
+      throw Refusal(
+        "a struct of the API is named \(name) (\(declaration.file):\(declaration.line)), a word Swift reserves; give it another name"
+      )
+    }
+    if let added = extensions[name] {
+      throw Refusal(
+        "\(name) is extended at \(added.file):\(added.line); a schema struct is declared in one place, its CodingKeys inside it"
+      )
+    }
     if takenNames.contains(name) {
       throw Refusal(
         "a struct of the API is named \(name) (\(declaration.file):\(declaration.line)), the name of a type the apps' code uses; give it another name"
@@ -112,13 +167,25 @@ private struct Walk {
     }
     var fields: [Field] = []
     for property in declaration.properties {
+      if fields.contains(where: { $0.name == property.name }) {
+        throw Refusal("\(name) declares \(property.name) twice")
+      }
+      if property.name == "CodingKeys" {
+        throw Refusal(
+          "\(name).CodingKeys is a property; the generated type's CodingKeys has that name, so give it another"
+        )
+      }
       let type = try wire(of: property, in: name)
       if let inner = type.structure, let held = try self.declaration(named: inner) {
         try visit(held)
       }
+      let jsonName = try jsonName(of: property, in: declaration)
+      if let other = fields.first(where: { $0.jsonName == jsonName }) {
+        throw Refusal(
+          "\(name).\(other.name) and \(name).\(property.name) have one JSON name, \"\(jsonName)\"")
+      }
       fields.append(
-        Field(
-          name: property.name, jsonName: try jsonName(of: property, in: declaration), type: type))
+        Field(name: property.name, isEscaped: property.isEscaped, jsonName: jsonName, type: type))
     }
     if let keys = declaration.codingKeys {
       for key in keys where !declaration.properties.contains(where: { $0.name == key.name }) {
@@ -142,7 +209,7 @@ private struct Walk {
     }
     if jsonName.isEmpty || jsonName.contains(where: { "\"$".contains($0) }) {
       throw Refusal(
-        "\(field)'s JSON name \"\(jsonName)\" is empty or holds a quote or a dollar sign, which the Kotlin file cannot write as it is"
+        "\(field)'s JSON name \"\(jsonName)\" is empty or holds a quote or a dollar sign, which the generated files cannot write as it is"
       )
     }
     return jsonName
@@ -156,7 +223,7 @@ private struct Walk {
     }
     guard let written = property.type else {
       throw Refusal(
-        "\(field) has no type written after its own name; write it (var \(property.name): Int = 0)")
+        "\(field) has no type written after its own name; write it (var \(property.name): Int)")
     }
     if written == .optional(.date) {
       return .time
@@ -179,7 +246,8 @@ private struct Walk {
     switch written {
     case .string: return .string
     case .bool: return .bool
-    case .integer: return .integer
+    case .int: return .int
+    case .int64: return .int64
     case .double: return .double
     case .list(let inner):
       inside.isInList = true
@@ -188,7 +256,7 @@ private struct Walk {
     case .named(let name):
       guard try declaration(named: name) != nil else {
         throw Refusal(
-          "\(place.field) has type \(place.text), and \(name) is not a struct declared under \(swiftDir); \(read)"
+          "\(place.field) has type \(place.text), and \(name) is not a struct declared under \(schemaDir); \(read)"
         )
       }
       return .structure(name)

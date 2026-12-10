@@ -1,6 +1,6 @@
 // swift-tools-version: 6.2
-// apigen in Swift: an app's Kotlin side of an API whose types are Swift's. The Go module beside it (go.mod) writes
-// the same from Go types.
+// apigen in Swift: the Swift file and the Kotlin file of an API, from a schema of Swift structs. The Go module beside
+// it (go.mod) writes the same from Go types.
 import PackageDescription
 
 let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]

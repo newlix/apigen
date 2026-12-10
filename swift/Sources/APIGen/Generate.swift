@@ -1,22 +1,59 @@
 import Foundation
 
-/// The Kotlin file by its path, from the Swift sources given by their paths.
+/// The generated files by their paths, from the schema's sources given by their paths.
 func generate(_ config: Config, sources: [String: String]) throws(Refusal) -> [String: String] {
-  for (name, value) in [
-    ("swiftDir", config.swiftDir), ("kotlinFile", config.kotlinFile),
-    ("kotlinPackage", config.kotlinPackage),
-  ] where value.isEmpty {
+  var required = [("schemaDir", config.schemaDir), ("swiftFile", config.swiftFile)]
+  if let kotlin = config.kotlin {
+    required += [("kotlin.file", kotlin.file), ("kotlin.package", kotlin.package)]
+  }
+  for (name, value) in required where value.isEmpty {
     throw Refusal("\(name) is required")
   }
-  for method in config.methods where !isIdentifier(method.name) {
+  if !config.schemaDir.hasSuffix("/") {
     throw Refusal(
-      "the method name \"\(method.name)\" is not a letter then letters, digits and _, as a path and a function name are"
+      "schemaDir \(config.schemaDir) does not end in /, as a folder's path is written here")
+  }
+  if config.swiftFile == config.kotlin?.file {
+    throw Refusal("swiftFile and kotlin.file are one path, \(config.swiftFile)")
+  }
+  if config.swiftFile.hasPrefix(config.schemaDir) {
+    throw Refusal(
+      "swiftFile \(config.swiftFile) is inside schemaDir \(config.schemaDir), where it would be read as schema; write it where the server and the apps compile it"
     )
+  }
+  var functions: [String: String] = [:]
+  for method in config.methods {
+    if !isIdentifier(method.name) {
+      throw Refusal(
+        "the method name \"\(method.name)\" is not a letter then letters, digits and _, as a path and a function name are"
+      )
+    }
+    if let other = functions.updateValue(method.name, forKey: lowerFirst(method.name)) {
+      throw Refusal(
+        "the methods \(other) and \(method.name) have one client function, \(lowerFirst(method.name))"
+      )
+    }
   }
   let roots = config.methods.flatMap { [$0.input, $0.output] } + config.types
   let files = sources.sorted { $0.key < $1.key }.map { (file: $0.key, text: $0.value) }
-  let found = try structures(roots: roots, sources: files, swiftDir: config.swiftDir)
-  return [config.kotlinFile: kotlin(config, structures: found)]
+  let found = try structures(roots: roots, sources: files, schemaDir: config.schemaDir)
+  for method in config.methods where method.isGet {
+    if found.first(where: { $0.name == method.input })?.fields.isEmpty != true {
+      throw Refusal(
+        "\(method.name) is a Get method, and its input \(method.input) has fields; a Get method's input is a struct with none"
+      )
+    }
+    if config.kotlin != nil {
+      throw Refusal(
+        "\(method.name) is a Get method, which has no Kotlin client; set kotlin to nil, or isGet to false"
+      )
+    }
+  }
+  var written = [config.swiftFile: swift(config, structures: found)]
+  if let kotlin = config.kotlin {
+    written[kotlin.file] = kotlinText(config, package: kotlin.package, structures: found)
+  }
+  return written
 }
 
 private func isIdentifier(_ name: String) -> Bool {
@@ -25,16 +62,17 @@ private func isIdentifier(_ name: String) -> Bool {
   return name.allSatisfy { letters.contains($0) || "0123456789_".contains($0) }
 }
 
-/// The Kotlin file by its path, from the Swift files under root's swiftDir and its subfolders. The error is a Refusal
-/// naming what it cannot write: an incomplete Config, a swiftDir that is no folder, a file that does not parse, a root
-/// or a field's type that is no struct of the sources, a field the apps cannot read (a dictionary, a tuple, an
-/// attribute, no written type), a struct whose JSON is not its stored properties' (generic, lazy, #if, its own
-/// init(from:) or encode(to:)), a Date that is not a field's `Date?`, a property CodingKeys leaves out, a name the
-/// Kotlin file cannot take, and two structs of one name the API reaches.
+/// The generated files by their paths, the Swift file and the Kotlin file when the Config names one, from the Swift
+/// files under root's schemaDir and its subfolders. The error is a Refusal naming what it cannot write: an incomplete
+/// Config, a schemaDir that is no folder, a file that does not parse, a root or a field's type that is no struct of
+/// the schema, a field the apps cannot read (a dictionary, a tuple, an attribute, no written type), a struct that is
+/// more than stored properties, CodingKeys and nested structs, a struct that holds itself with no list between, a Date
+/// that is not a field's `Date?`, a property CodingKeys leaves out, a name the generated files cannot take, two
+/// structs of one name the API reaches, a Get method whose input has fields, and a Get method with Kotlin.
 public func generate(_ config: Config, root: URL) throws -> [String: String] {
   try generate(
     config,
-    sources: swiftSources(under: root.appending(path: config.swiftDir), named: config.swiftDir))
+    sources: schemaSources(under: root.appending(path: config.schemaDir), named: config.schemaDir))
 }
 
 /// Writes every generated file under root, making its folders.
@@ -64,18 +102,17 @@ public func staleFiles(_ config: Config, root: URL) throws -> [String] {
 }
 
 /// Every Swift file under the folder and its subfolders, by its path with the folder's given name before it.
-private func swiftSources(under folder: URL, named name: String) throws -> [String: String] {
+private func schemaSources(under folder: URL, named name: String) throws -> [String: String] {
   var isFolder: ObjCBool = false
   guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder),
     isFolder.boolValue
   else {
-    throw Refusal("swiftDir \(name) is no folder under \(folder.deletingLastPathComponent().path)")
+    throw Refusal("schemaDir \(name) is no folder under \(folder.deletingLastPathComponent().path)")
   }
-  let prefix = name.hasSuffix("/") ? name : name + "/"
   var sources: [String: String] = [:]
   for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path)
   where path.hasSuffix(".swift") {
-    sources[prefix + path] = try String(contentsOf: folder.appending(path: path), encoding: .utf8)
+    sources[name + path] = try String(contentsOf: folder.appending(path: path), encoding: .utf8)
   }
   return sources
 }
