@@ -742,6 +742,11 @@ struct GenerateTests {
     #expect(try staleFiles(config, root: folder) == [])
     try Data("// edited by hand\n".utf8).write(to: folder.appending(path: kotlinFile))
     #expect(try staleFiles(config, root: folder) == [kotlinFile])
+    // one byte changed, the length kept
+    var swift = try Data(contentsOf: folder.appending(path: config.swiftFile))
+    swift[swift.count - 2] = UInt8(ascii: "!")
+    try swift.write(to: folder.appending(path: config.swiftFile))
+    #expect(try staleFiles(config, root: folder) == [kotlinFile, config.swiftFile])
   }
 
   @Test func aSchemaFileThatIsNotUTF8IsRefusedByItsPath() throws {
