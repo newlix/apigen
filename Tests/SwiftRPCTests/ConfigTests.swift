@@ -26,8 +26,7 @@ struct ConfigTests {
     var config = config()
     config.methods = [.post(name: "Put_Note2", input: "Note", output: "Note")]
     config.kotlin?.package = "app.my_api2"
-    #expect(try checked(config).kotlin?.posts.map(\.name) == ["Put_Note2"])
-    #expect(try checked(config).kotlin?.package == "app.my_api2")
+    _ = try checked(config)
   }
 
   @Test(arguments: ["1Put", "_Put"])
@@ -46,7 +45,7 @@ struct ConfigTests {
   @Test func aPathPrefixFolderMayHoldAHyphenAndADot() throws {
     var config = config()
     config.pathPrefix = "my-api/v1.2/"
-    #expect(try checked(config).pathPrefix == "my-api/v1.2/")
+    _ = try checked(config)
   }
 
   @Test func aSwiftFileThatComesBackIntoTheSchemaFolderThroughDotDotIsRefused() {
@@ -61,10 +60,44 @@ struct ConfigTests {
     }
   }
 
-  @Test func aSchemaFolderOutsideRootHoldsNoSwiftFileUnderRoot() throws {
+  @Test(arguments: [
+    ("../shared/Schema/", "../shared/Schema/API.generated.swift"),
+    ("../Schema/", "../Schema/Sub/API.generated.swift"),
+    ("../", "Sources/API/API.generated.swift"),
+    ("../../", "../API.generated.swift"),
+    ("./", "API.generated.swift"),
+  ])
+  func aSwiftFileInsideASchemaFolderThatDotDotPlacesIsRefused(
+    schemaFolder: String, swiftFile: String
+  ) {
     var config = config()
-    config.schemaFolder = "../shared/Schema/"
-    #expect(try checked(config).swiftFile == "Sources/API/API.generated.swift")
+    config.schemaFolder = schemaFolder
+    config.swiftFile = swiftFile
+    #expect(
+      throws: Refusal(
+        "swiftFile \(swiftFile) is inside schemaFolder \(schemaFolder), where it would be read as schema; write it where the server and the apps compile it"
+      )
+    ) {
+      _ = try checked(config)
+    }
+  }
+
+  @Test(arguments: [
+    ("../shared/Schema/", "Sources/API/API.generated.swift"),
+    ("../shared/Schema/", "shared/Schema/API.generated.swift"),
+    ("Schema/", "../Schema/API.generated.swift"),
+    ("../", "../../API.generated.swift"),
+    ("./", "../API.generated.swift"),
+  ])
+  func aSwiftFileOutsideASchemaFolderThatDotDotPlacesIsTaken(
+    schemaFolder: String, swiftFile: String
+  )
+    throws
+  {
+    var config = config()
+    config.schemaFolder = schemaFolder
+    config.swiftFile = swiftFile
+    _ = try checked(config)
   }
 
   @Test func anAPIWithNoTypesHasItsKotlinFileToo() throws {

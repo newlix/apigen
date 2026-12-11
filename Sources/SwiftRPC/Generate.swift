@@ -9,6 +9,19 @@ struct CheckedConfig {
   let schemaFolder: String
   let swiftFile: String
   let kotlin: KotlinTarget?
+
+  /// fileprivate: checked(_:) alone makes one.
+  fileprivate init(
+    methods: [Method], otherTypes: [String], pathPrefix: String, schemaFolder: String,
+    swiftFile: String, kotlin: KotlinTarget?
+  ) {
+    self.methods = methods
+    self.otherTypes = otherTypes
+    self.pathPrefix = pathPrefix
+    self.schemaFolder = schemaFolder
+    self.swiftFile = swiftFile
+    self.kotlin = kotlin
+  }
 }
 
 struct KotlinTarget {
@@ -93,9 +106,14 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
       )
     }
   }
-  if (folders(of: config.swiftFile) ?? []).starts(
-    with: folders(of: config.schemaFolder) ?? [config.schemaFolder])
-  {
+  let schemaFolders = folders(of: config.schemaFolder)
+  let swiftFolders = folders(of: config.swiftFile)
+  // a schemaFolder of .. alone holds root, and all that leaves root by no more .. than it has
+  let isInside =
+    schemaFolders.allSatisfy { $0 == ".." }
+    ? swiftFolders.prefix { $0 == ".." }.count <= schemaFolders.count
+    : swiftFolders.starts(with: schemaFolders)
+  if isInside {
     throw Refusal(
       "swiftFile \(config.swiftFile) is inside schemaFolder \(config.schemaFolder), where it would be read as schema; write it where the server and the apps compile it"
     )
@@ -154,13 +172,14 @@ private func isIdentifier(_ name: String) -> Bool {
   return name.allSatisfy { identifierCharacters.contains($0) }
 }
 
-private func folders(of path: String) -> [String]? {
+/// The path with no . and no name that a .. after it leaves; a .. that leaves root stays, first.
+private func folders(of path: String) -> [String] {
   var folders: [String] = []
   for part in path.split(separator: "/") where part != "." {
-    if part != ".." {
+    if part == "..", let last = folders.last, last != ".." {
+      folders.removeLast()
+    } else {
       folders.append(String(part))
-    } else if folders.popLast() == nil {
-      return nil
     }
   }
   return folders

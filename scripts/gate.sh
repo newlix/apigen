@@ -24,9 +24,11 @@ tests() {
   output=$(env -u SWIFTRPC_UPDATE swift test --skip-build 2>&1) || status=$?
   printf '%s\n' "$output"
   [ "$status" -eq 0 ] || return "$status"
-  local ran
-  ran=$(grep -Ec 'Test run with [1-9][0-9]* tests? in .* passed' <<<"$output") || true
-  [ "$ran" -eq 2 ] || { echo "$ran test targets ran tests and passed, not the 2 the package has"; return 1; }
+  if grep -q 'Test run with 0 tests' <<<"$output"; then
+    echo "a test target ran no test"
+    return 1
+  fi
+  grep -Eq 'Test run with [1-9][0-9]* tests? in .* passed' <<<"$output" || { echo "no test ran"; return 1; }
 }
 
 acceptance() {

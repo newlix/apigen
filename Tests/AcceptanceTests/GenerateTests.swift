@@ -198,18 +198,18 @@ struct GenerateTests {
     var config = withKotlin()
     config.methods = []
     config.otherTypes = ["A"]
-    let source = "struct A { var createdAt: String; var URLPath: String; var page_size: Int }"
+    let source = "struct A { var createdAt: String; var urlPath: String; var page_size: Int }"
     let written = try generate(config, schema: ["A.swift": source])
     let want = """
           @SerialName("createdAt") val createdAt: String = "",
-          @SerialName("URLPath") val URLPath: String = "",
+          @SerialName("urlPath") val urlPath: String = "",
           @SerialName("page_size") val page_size: Long = 0L,
 
       """
     #expect(fields(of: "A", in: try #require(written[kotlinFile])) == want)
     let swift = try #require(written[config.swiftFile])
     for line in [
-      "            case createdAt = \"createdAt\"\n", "            case URLPath = \"URLPath\"\n",
+      "            case createdAt = \"createdAt\"\n", "            case urlPath = \"urlPath\"\n",
       "            case page_size = \"page_size\"\n",
     ] {
       #expect(swift.contains(line), "the Swift file has no \(line)")
@@ -251,31 +251,31 @@ struct GenerateTests {
     )
   }
 
-  private static let holds =
+  private static let memberRule =
     "a schema struct holds fields (var name: Type), a CodingKeys enum and nested structs, nothing else"
 
-  private static let keys =
+  private static let keysRule =
     "a CodingKeys enum holds cases alone, each written case name or case name = \"json_name\""
 
-  private static let read =
+  private static let typeRule =
     "a field's type is String, Bool, Int, Int64, Double, Date?, T?, [T] or a struct declared under \(fixtureFolder)"
 
   @Test(arguments: [
     (
       "struct A { var a: String\n init(a: String) { self.a = a } }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A has an init; \(holds)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A has an init; \(memberRule)"
     ),
     (
       "struct A { var a: String; var shout: String { a } }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A has the computed property shout; \(holds)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A has the computed property shout; \(memberRule)"
     ),
     (
       "struct A { var a: String; static let limit: Int = 1 }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A has the static property limit; \(holds)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A has the static property limit; \(memberRule)"
     ),
     (
       "struct A { var a: String; enum Kind { case a } }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A has the member `enum Kind`; \(holds)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A has the member `enum Kind`; \(memberRule)"
     ),
     (
       "struct A { var a: String; var a: Int }",
@@ -283,7 +283,23 @@ struct GenerateTests {
     ),
     (
       "struct A { var CodingKeys: String }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.CodingKeys is a property; the generated type's CodingKeys has that name, so give it another"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.CodingKeys begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case name = \"CodingKeys\")"
+    ),
+    (
+      "struct A { var String: String; var Int: Int }",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.String begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case name = \"String\")"
+    ),
+    (
+      "struct A { var a: Empty; var Empty: String }\nstruct Empty {}",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.Empty begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case name = \"Empty\")"
+    ),
+    (
+      "struct A { var a: String; var hashValue: String }",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.hashValue is a property; the generated type is Hashable, which has a hashValue of its own, so give it another name"
+    ),
+    (
+      "struct A {\n  var a: String\n  var `self`: String\n}",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:3: A.self is a property; Swift reads a value's .self as the value, so give it another name"
     ),
     (
       "struct A { var a: String; var b: String; enum CodingKeys: String, CodingKey { case a = \"x\"; case b = \"x\" } }",
@@ -311,39 +327,39 @@ struct GenerateTests {
     ),
     (
       "struct A { var tags: [String: [String]] }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.tags has type [String: [String]], which the apps cannot read; \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.tags has type [String: [String]], which the apps cannot read; \(typeRule)"
     ),
     (
       "struct A { var any: Any }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.any has type Any, and no struct Any is declared under \(fixtureFolder); \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.any has type Any, and no struct Any is declared under \(fixtureFolder); \(typeRule)"
     ),
     (
       "struct A { var n: Int32 }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.n has type Int32, and no struct Int32 is declared under \(fixtureFolder); \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.n has type Int32, and no struct Int32 is declared under \(fixtureFolder); \(typeRule)"
     ),
     (
       "enum Kind { case a }\nstruct A { var kind: [Kind] }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A.kind has type [Kind], and no struct Kind is declared under \(fixtureFolder); \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A.kind has type [Kind], and no struct Kind is declared under \(fixtureFolder); \(typeRule)"
     ),
     (
       "typealias Name = String\nstruct A { var name: Name }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A.name has type Name, and no struct Name is declared under \(fixtureFolder); \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A.name has type Name, and no struct Name is declared under \(fixtureFolder); \(typeRule)"
     ),
     (
       "struct A { var pair: (Int, Int) }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.pair has type (Int, Int), which the apps cannot read; \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.pair has type (Int, Int), which the apps cannot read; \(typeRule)"
     ),
     (
       "struct A { var name: Optional<String> }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.name has type Optional<String>, which the apps cannot read; \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.name has type Optional<String>, which the apps cannot read; \(typeRule)"
     ),
     (
       "struct A { var name: Swift.String }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.name has type Swift.String, which the apps cannot read; \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.name has type Swift.String, which the apps cannot read; \(typeRule)"
     ),
     (
       "struct A { var name: String! }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.name has type String!, which the apps cannot read; \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A.name has type String!, which the apps cannot read; \(typeRule)"
     ),
     (
       "struct A { var count }",
@@ -363,7 +379,7 @@ struct GenerateTests {
     ),
     (
       "struct A {\n#if DEBUG\nvar name: String\n#endif\n}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A has members under #if; \(holds)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A has members under #if; \(memberRule)"
     ),
     (
       "struct A { var a: String }\nextension A { init(from decoder: Decoder) throws { a = \"\" } }",
@@ -371,7 +387,7 @@ struct GenerateTests {
     ),
     (
       "struct A { var a: String\n func encode(to encoder: Encoder) throws {} }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A has the function encode; \(holds)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A has the function encode; \(memberRule)"
     ),
     (
       "struct A { var a: String; typealias CodingKeys = Keys }",
@@ -387,7 +403,7 @@ struct GenerateTests {
     ),
     (
       "import Foundation\nstruct A { var at: Foundation.Date }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A.at has type Foundation.Date, which the apps cannot read; \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A.at has type Foundation.Date, which the apps cannot read; \(typeRule)"
     ),
     (
       "import Foundation\nstruct A { var at: [Date?] }",
@@ -447,11 +463,11 @@ struct GenerateTests {
     ),
     (
       "import Foundation\nstruct A { var at: Foundation.Date? }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A.at has type Foundation.Date?, which the apps cannot read; \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: A.at has type Foundation.Date?, which the apps cannot read; \(typeRule)"
     ),
     (
       "struct A { var b: B }\nstruct B {\n  var a: String\n  var n: Int32\n}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:4: B.n has type Int32, and no struct Int32 is declared under \(fixtureFolder); \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:4: B.n has type Int32, and no struct Int32 is declared under \(fixtureFolder); \(typeRule)"
     ),
     (
       "struct B { var a: String }",
@@ -475,15 +491,15 @@ struct GenerateTests {
     ),
     (
       "struct A {\n  var a: String\n  static var b: String\n}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:3: A has the static property b; \(holds)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:3: A has the static property b; \(memberRule)"
     ),
     (
       "struct A {\n  var a: String\n  var b: String { a }\n}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:3: A has the computed property b; \(holds)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:3: A has the computed property b; \(memberRule)"
     ),
     (
       "struct A {\n  var a: String,\n    b: Missing\n}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:3: A.b has type Missing, and no struct Missing is declared under \(fixtureFolder); \(read)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:3: A.b has type Missing, and no struct Missing is declared under \(fixtureFolder); \(typeRule)"
     ),
     (
       "struct A {\n  var a: String\n  var a: Int\n}",
@@ -491,7 +507,7 @@ struct GenerateTests {
     ),
     (
       "struct A {\n  var a: String\n  var CodingKeys: Int\n}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:3: A.CodingKeys is a property; the generated type's CodingKeys has that name, so give it another"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:3: A.CodingKeys begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case name = \"CodingKeys\")"
     ),
     (
       "struct A {\n  var a: String\n  @Clamped var b: Int\n}",
@@ -531,15 +547,15 @@ struct GenerateTests {
     ),
     (
       "struct A { var a: String; enum CodingKeys: String, CodingKey { case a; var stringValue: String { \"x\" } } }",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A's CodingKeys has the member `var stringValue: String`; \(keys)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A's CodingKeys has the member `var stringValue: String`; \(keysRule)"
     ),
     (
       "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey {\n    case a\n#if DEBUG\n    case a = \"debug_a\"\n#endif\n  }\n}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:5: A's CodingKeys has members under #if; \(keys)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:5: A's CodingKeys has members under #if; \(keysRule)"
     ),
     (
       "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey {\n    case a(Int)\n  }\n}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:4: A's CodingKeys has the case a with an associated value; \(keys)"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:4: A's CodingKeys has the case a with an associated value; \(keysRule)"
     ),
     (
       "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey { case a = \"x\" }\n  enum CodingKeys: String, CodingKey { case a = \"y\" }\n}",
@@ -562,20 +578,24 @@ struct GenerateTests {
     #expect(kotlin(roots: ["A"], ["Wire/A.swift": source]) == want)
   }
 
-  @Test func aSwiftKeywordKeepsItsBackticksInTheSwiftFile() throws {
+  @Test func aFieldNamedAsASwiftKeywordHasBackticksWhereSwiftNeedsThem() throws {
     var config = withKotlin()
     config.methods = []
     config.otherTypes = ["A"]
     let schema = [
       "A.swift":
-        "import Foundation\nstruct A { var `in`: String; var `do`: String?; var `for`: Date?; var c: Int }"
+        "import Foundation\nstruct A { var `in`: String; var `do`: String?; var `for`: Date?; var c: Int; var await: Bool; var `inout`: Int }"
     ]
     let written = try #require(try generate(config, schema: schema)[config.swiftFile])
     for line in [
       "        public var `in`: String\n", "            `in`: String = \"\",\n",
       "            self.`in` = `in`\n",
       "            case `in` = \"in\"\n",
-      "            `in`: c.decodeIfPresent(String.self, forKey: .`in`) ?? \"\",\n",
+      "            in: c.decodeIfPresent(String.self, forKey: .`in`) ?? \"\",\n",
+      "        public var `await`: Bool\n", "            self.`await` = `await`\n",
+      "            await: c.decodeIfPresent(Bool.self, forKey: .`await`) ?? false,\n",
+      "            `inout`: Int = 0\n",
+      "            `inout`: c.decodeIfPresent(Int.self, forKey: .`inout`) ?? 0\n",
       "        try c.encode(self.`in`, forKey: .`in`)\n",
       "        try c.encodeIfPresent(self.`do`, forKey: .`do`)\n",
       "        try c.encode(time: self.`for`, forKey: .`for`)\n",

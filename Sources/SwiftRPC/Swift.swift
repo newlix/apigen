@@ -1,8 +1,16 @@
 import SwiftParser
 import SwiftSyntax
 
+/// Between backticks where the schema wrote them, and where the name alone is no value (await).
 private func escapedName(_ field: Field) -> String {
-  field.isEscaped ? "`\(field.name)`" : field.name
+  field.isEscaped || Parser.parse(source: "_ = \(field.name)").hasError
+    ? "`\(field.name)`" : field.name
+}
+
+/// A label takes any word bare but the one that would open a parameter (inout); backticks around another are a
+/// warning.
+private func label(_ field: Field) -> String {
+  Parser.parse(source: "f(\(field.name): 0)").hasError ? "`\(field.name)`" : field.name
 }
 
 private func swiftType(_ type: FieldType) -> String {
@@ -99,7 +107,7 @@ private func coding(of structure: Structure) -> String {
   for (index, field) in structure.fields.enumerated() {
     let comma = index == structure.fields.count - 1 ? "" : ","
     let key = ".\(escapedName(field))"
-    out += "            \(escapedName(field)): "
+    out += "            \(label(field)): "
     switch field.type {
     case .time:
       out += "c.time(forKey: \(key))"

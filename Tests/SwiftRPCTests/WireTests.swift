@@ -90,8 +90,7 @@ struct WireTests {
     let hasEmptyStruct = structures.contains(where: \.fields.isEmpty)
     #expect(hasTime, "no struct of the integration schema has a time")
     #expect(hasEmptyStruct, "no struct of the integration schema has no fields")
-    // a field named with a capital letter reads as a type where the files use it
-    let schemaNames = Set(structures.map(\.name) + structures.flatMap(\.fields).map(\.name))
+    let schemaNames = Set(structures.map(\.name))
     let (swiftNames, unread) = swiftNames(in: swift)
     #expect(
       unread == [],

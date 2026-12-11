@@ -185,9 +185,20 @@ private struct Walk {
       if fields.contains(where: { $0.name == property.name }) {
         throw Refusal("\(name) declares \(property.name) twice", file: file, line: property.line)
       }
-      if property.name == "CodingKeys" {
+      if property.name.first?.isUppercase == true {
         throw Refusal(
-          "\(name).CodingKeys is a property; the generated type's CodingKeys has that name, so give it another",
+          "\(name).\(property.name) begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case name = \"\(property.name)\")",
+          file: file, line: property.line)
+      }
+      let swiftsOwn: String? =
+        switch property.name {
+        case "hashValue": "the generated type is Hashable, which has a hashValue of its own"
+        case "self": "Swift reads a value's .self as the value"
+        default: nil
+        }
+      if let swiftsOwn {
+        throw Refusal(
+          "\(name).\(property.name) is a property; \(swiftsOwn), so give it another name",
           file: file, line: property.line)
       }
       let type = try fieldType(of: property, in: declaration)

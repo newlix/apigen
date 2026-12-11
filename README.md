@@ -110,8 +110,9 @@ import Testing
 The generated client functions call `APITransport.post` (and `get`), which the app implements; in Kotlin,
 `ApiTransport.post`, which writes and reads with `ApiJson`. Who needs a token is that transport's business.
 
-A field is written `var name: Type`, where the type is `String`, `Bool`, `Int`, `Int64` (Kotlin `Long` for both; 64
-bits on every server and phone these run on), `Double`, `Date?`, `T?`, `[T]` or a struct of the schema, found by its
+A field is written `var name: Type`, where the name begins with a small letter and is not `self` or `hashValue` (a
+JSON name of another spelling is a case's raw value in `CodingKeys`), and the type is `String`, `Bool`, `Int`, `Int64`
+(Kotlin `Long` for both; 64 bits on every server and phone these run on), `Double`, `Date?`, `T?`, `[T]` or a struct of the schema, found by its
 own name, which begins with a capital letter, wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else,
 and its `CodingKeys` holds cases alone, one for each field.
 
