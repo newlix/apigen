@@ -4,9 +4,10 @@ import Testing
 
 private func config() -> Config {
   Config(
-    methods: [.post(name: "PutNote", input: "Note", output: "Note")], otherTypes: [],
+    methods: [.post(name: "PutNote", input: "Note", output: "Note", access: .signedIn)],
+    otherTypes: [],
     pathPrefix: "v1/", schemaFolder: "Schema/", swiftFile: "Sources/API/API.generated.swift",
-    kotlin: Kotlin(file: "android/Api.generated.kt", package: "app.api"))
+    kotlin: Kotlin(file: "android/Api.generated.kt", package: "app.api"), server: nil)
 }
 
 private let packageRule =
@@ -24,7 +25,7 @@ struct ConfigTests {
 
   @Test func aNameIsALetterThenLettersDigitsAndUnderscores() throws {
     var config = config()
-    config.methods = [.post(name: "Put_Note2", input: "Note", output: "Note")]
+    config.methods = [.post(name: "Put_Note2", input: "Note", output: "Note", access: .signedIn)]
     config.kotlin?.package = "app.my_api2"
     _ = try checked(config)
   }
@@ -32,7 +33,7 @@ struct ConfigTests {
   @Test(arguments: ["1Put", "_Put"])
   func aMethodNameThatBeginsWithNoLetterIsRefused(name: String) {
     var config = config()
-    config.methods = [.post(name: name, input: "Note", output: "Note")]
+    config.methods = [.post(name: name, input: "Note", output: "Note", access: .signedIn)]
     #expect(
       throws: Refusal(
         "the method name \"\(name)\" is not a letter then letters, digits and _, as a path and a function name are"
@@ -111,12 +112,63 @@ struct ConfigTests {
   @Test func theKotlinTargetHoldsEachPostWithItsInputAndOutput() throws {
     var config = config()
     config.methods = [
-      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput"),
-      .post(name: "Ping", input: "Extra", output: "Pong"),
+      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn),
+      .post(name: "Ping", input: "Extra", output: "Pong", access: .signedIn),
     ]
     let posts = try #require(try checked(config).kotlin).posts
     #expect(posts.map(\.name) == ["PutNote", "Ping"])
     #expect(posts.map(\.input) == ["PutNoteInput", "Extra"])
     #expect(posts.map(\.output) == ["PutNoteOutput", "Pong"])
+  }
+
+  @Test(arguments: [
+    (
+      Server(file: "", apiModule: "API"),
+      "swift-rpc: server.file is required"
+    ),
+    (
+      Server(file: "Sources/Server/API.server.generated.swift", apiModule: ""),
+      "swift-rpc: server.apiModule is required"
+    ),
+    (
+      Server(file: "Sources/Server/API.server.generated", apiModule: "API"),
+      "swift-rpc: server.file Sources/Server/API.server.generated does not end in .swift"
+    ),
+    (
+      Server(file: "Sources/Server/API.server.generated.swift", apiModule: "Sources/API"),
+      "swift-rpc: server.apiModule Sources/API is not a module's name, a letter then letters, digits and _: the module that compiles swiftFile"
+    ),
+    (
+      Server(file: "Schema/API.server.generated.swift", apiModule: "API"),
+      "swift-rpc: server.file Schema/API.server.generated.swift is inside schemaFolder Schema/, where it would be read as schema; write it where the server compiles it"
+    ),
+    (
+      Server(file: "./Sources/Server/../API/API.generated.swift", apiModule: "API"),
+      "swift-rpc: server.file ./Sources/Server/../API/API.generated.swift is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports API"
+    ),
+    (
+      Server(file: "Sources/API/API.server.generated.swift", apiModule: "API"),
+      "swift-rpc: server.file Sources/API/API.server.generated.swift is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports API"
+    ),
+  ])
+  func aServerThatCannotBeWrittenIsRefused(server: Server, refusal: String) {
+    var config = config()
+    config.server = server
+    #expect(throws: Refusal(String(refusal.dropFirst("swift-rpc: ".count)))) {
+      try checked(config)
+    }
+  }
+
+  @Test func aServerOfAnAPIWithNoMethodIsRefused() {
+    var config = config()
+    config.server = Server(file: "Sources/Server/API.server.generated.swift", apiModule: "API")
+    config.methods = []
+    #expect(
+      throws: Refusal(
+        "server is set and methods is empty; the server's file holds a handler for each method, so set server to nil"
+      )
+    ) {
+      try checked(config)
+    }
   }
 }

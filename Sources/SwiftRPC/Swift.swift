@@ -170,7 +170,7 @@ private let swiftTimeCoding = #"""
 
   """#
 
-private func swiftName(_ name: String) -> String {
+func swiftName(_ name: String) -> String {
   Parser.parse(source: "func \(name)() {}").hasError ? "`\(name)`" : name
 }
 
@@ -199,7 +199,7 @@ private func transport(methods: [Method]) -> String {
     case .get(let name, let output):
       out += "    public func \(function)() async throws -> API.\(output) {\n"
       out += "        try await get(\"\(name)\")\n    }\n"
-    case .post(let name, let input, let output):
+    case .post(let name, let input, let output, _):
       out += "    public func \(function)(_ input: API.\(input)) async throws -> API.\(output) {\n"
       out += "        try await post(\"\(name)\", input)\n    }\n"
     }

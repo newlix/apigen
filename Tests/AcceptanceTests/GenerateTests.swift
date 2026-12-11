@@ -13,11 +13,14 @@ private let kotlinFile = "android/app/src/main/java/app/api/Api.generated.kt"
 private func withKotlin() -> Config {
   Config(
     methods: [
-      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput"),
-      .post(name: "ListShelves", input: "ListShelvesInput", output: "ListShelvesOutput"),
+      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn),
+      .post(
+        name: "ListShelves", input: "ListShelvesInput", output: "ListShelvesOutput",
+        access: .signedIn),
     ],
     otherTypes: ["Extra", "ErrorBody"], pathPrefix: "v1/", schemaFolder: fixtureFolder,
-    swiftFile: "ios/App/API.generated.swift", kotlin: Kotlin(file: kotlinFile, package: "app.api"))
+    swiftFile: "ios/App/API.generated.swift", kotlin: Kotlin(file: kotlinFile, package: "app.api"),
+    server: nil)
 }
 
 private func generate(_ config: Config, schema: [String: String]) throws -> [String: String] {
@@ -614,7 +617,7 @@ struct GenerateTests {
     method: String, swift: String, kotlin: String
   ) throws {
     var config = withKotlin()
-    config.methods = [.post(name: method, input: "Extra", output: "Extra")]
+    config.methods = [.post(name: method, input: "Extra", output: "Extra", access: .signedIn)]
     config.otherTypes = []
     let written = try generate(config, schema: ["A.swift": "struct Extra {}"])
     let swiftText = try #require(written[config.swiftFile])
@@ -643,7 +646,8 @@ struct GenerateTests {
     var getWithKotlin = withKotlin()
     getWithKotlin.methods = [.get(name: "List", output: "Extra")]
     var badName = withKotlin()
-    badName.methods[0] = .post(name: "put-note", input: "PutNoteInput", output: "PutNoteOutput")
+    badName.methods[0] = .post(
+      name: "put-note", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn)
     #expect(refusal(of: noFolder) == "swift-rpc: schemaFolder is required")
     #expect(refusal(of: noSwift) == "swift-rpc: swiftFile is required")
     #expect(refusal(of: noFile) == "swift-rpc: kotlin.file is required")
@@ -678,7 +682,9 @@ struct GenerateTests {
     var noSlash = withKotlin()
     noSlash.schemaFolder = "Schema"
     var oneFunction = withKotlin()
-    oneFunction.methods = ["Ping", "ping"].map { .post(name: $0, input: "Extra", output: "Extra") }
+    oneFunction.methods = ["Ping", "ping"].map {
+      .post(name: $0, input: "Extra", output: "Extra", access: .signedIn)
+    }
     #expect(
       refusal(of: noSlash)
         == "swift-rpc: schemaFolder Schema does not end in /, as a folder's path is written here")
@@ -691,6 +697,25 @@ struct GenerateTests {
       refusal(of: dotted)
         == "swift-rpc: swiftFile ./\(fixtureFolder)API.generated.swift is inside schemaFolder \(fixtureFolder), where it would be read as schema; write it where the server and the apps compile it"
     )
+  }
+
+  @Test func aServerWritesItsFileBesideTheOthersAndNilWritesNone() throws {
+    let schema = [
+      "A.swift": "struct PutNoteInput {}\nstruct PutNoteOutput {}\nstruct ListShelvesInput {}\n"
+        + "struct ListShelvesOutput {}\nstruct Extra {}\nstruct ErrorBody {}"
+    ]
+    var config = withKotlin()
+    #expect(try generate(config, schema: schema).keys.sorted() == [kotlinFile, config.swiftFile])
+    let serverFile = "Sources/Server/API.server.generated.swift"
+    config.server = Server(file: serverFile, apiModule: "NotesAPI")
+    let files = try generate(config, schema: schema)
+    #expect(files.keys.sorted() == [serverFile, kotlinFile, config.swiftFile])
+    let server = try #require(files[serverFile])
+    #expect(server.contains("\nimport NotesAPI\n"), "the server's file is\n\(server)")
+    for function in ["putNote", "listShelves"] {
+      #expect(
+        server.contains("    func \(function)(_ input: API."), "the server's file is\n\(server)")
+    }
   }
 
   @Test(arguments: [
@@ -720,19 +745,20 @@ struct GenerateTests {
     config.kotlin = nil
     config.otherTypes = []
     config.methods = [
-      .post(name: "Put", input: "A", output: "Missing"), .get(name: "List", output: "Gone"),
+      .post(name: "Put", input: "A", output: "Missing", access: .signedIn),
+      .get(name: "List", output: "Gone"),
     ]
     let schema = ["A.swift": "struct A {}"]
     #expect(
       refusal(of: config, schema: schema)
         == "swift-rpc: the method Put's output is Missing, and no struct Missing is declared under \(fixtureFolder)"
     )
-    config.methods[0] = .post(name: "Put", input: "Lost", output: "A")
+    config.methods[0] = .post(name: "Put", input: "Lost", output: "A", access: .signedIn)
     #expect(
       refusal(of: config, schema: schema)
         == "swift-rpc: the method Put's input is Lost, and no struct Lost is declared under \(fixtureFolder)"
     )
-    config.methods[0] = .post(name: "Put", input: "A", output: "A")
+    config.methods[0] = .post(name: "Put", input: "A", output: "A", access: .signedIn)
     #expect(
       refusal(of: config, schema: schema)
         == "swift-rpc: the method List's output is Gone, and no struct Gone is declared under \(fixtureFolder)"

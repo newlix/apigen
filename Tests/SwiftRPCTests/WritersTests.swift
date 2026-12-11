@@ -60,4 +60,87 @@ struct WritersTests {
       """
     #expect(kotlin.contains(want), "the Kotlin file is\n\(kotlin)")
   }
+
+  @Test func aSignedInMethodIsARequirementThatTakesWhoCallsAndASignedOutOneTakesItsInputAlone() {
+    let server = serverText(
+      methods: [
+        .post(name: "PutNote", input: "In", output: "Out", access: .signedIn),
+        .post(name: "SignIn", input: "Code", output: "Token", access: .signedOut),
+        .get(name: "ListShelves", output: "Shelves"),
+      ], apiModule: "NotesAPI", schemaFolder: "Schema/")
+    let wants = [
+      "import NotesAPI\n",
+      """
+      public protocol APISignedOutHandler: Sendable {
+          func signIn(_ input: API.Code) async throws -> API.Token
+          func listShelves() async throws -> API.Shelves
+      }
+
+      """,
+      """
+          associatedtype Identity: Sendable
+
+          func putNote(_ input: API.In, as identity: Identity) async throws -> API.Out
+      }
+
+      """,
+      """
+      public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandler>(
+          to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity
+      ) async throws -> Data {
+
+      """,
+    ]
+    for want in wants {
+      #expect(server.contains(want), "the server's file is\n\(server)")
+    }
+  }
+
+  @Test func anAPIWithNoSignedInMethodHasNoSignedInHandlerAndTakesNoIdentity() {
+    let server = serverText(
+      methods: [.post(name: "SignIn", input: "Code", output: "Token", access: .signedOut)],
+      apiModule: "API", schemaFolder: "Schema/")
+    let want = """
+      public func apiResponse<SignedOut: APISignedOutHandler>(
+          to request: APIRequest, signedOut: SignedOut
+      ) async throws -> Data {
+
+      """
+    #expect(server.contains(want), "the server's file is\n\(server)")
+    #expect(!server.contains("SignedIn"), "the server's file is\n\(server)")
+    #expect(!server.contains("identity"), "the server's file is\n\(server)")
+  }
+
+  @Test func anAPIWithNoSignedOutMethodHasNoSignedOutHandler() {
+    let server = serverText(
+      methods: [.post(name: "PutNote", input: "In", output: "Out", access: .signedIn)],
+      apiModule: "API", schemaFolder: "Schema/")
+    let want = """
+      public func apiResponse<SignedIn: APISignedInHandler>(
+          to request: APIRequest, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity
+      ) async throws -> Data {
+
+      """
+    #expect(server.contains(want), "the server's file is\n\(server)")
+    #expect(!server.contains("SignedOut"), "the server's file is\n\(server)")
+  }
+
+  @Test func anAPIOfGetsAloneReadsNoInput() {
+    let server = serverText(
+      methods: [.get(name: "ListShelves", output: "Shelves")], apiModule: "API",
+      schemaFolder: "Schema/")
+    #expect(!server.contains("apiInput"), "the server's file is\n\(server)")
+    #expect(!server.contains("JSONDecoder"), "the server's file is\n\(server)")
+  }
+
+  @Test func aMethodNamedAsAWordSwiftReservesIsARequirementBetweenBackticks() {
+    let server = serverText(
+      methods: [.post(name: "Default", input: "In", output: "Out", access: .signedIn)],
+      apiModule: "API", schemaFolder: "Schema/")
+    for want in [
+      "    func `default`(_ input: API.In, as identity: Identity)", "signedIn.`default`(",
+    ] {
+      #expect(server.contains(want), "the server's file is\n\(server)")
+    }
+  }
 }

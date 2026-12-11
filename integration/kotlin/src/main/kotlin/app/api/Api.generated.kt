@@ -128,3 +128,6 @@ suspend fun ApiTransport.putNote(input: PutNoteInput): PutNoteOutput =
 
 suspend fun ApiTransport.listShelves(input: ListShelvesInput): ListShelvesOutput =
     post("ListShelves", input, ListShelvesInput.serializer(), ListShelvesOutput.serializer())
+
+suspend fun ApiTransport.putDraft(input: PutNoteInput): PutNoteOutput =
+    post("PutDraft", input, PutNoteInput.serializer(), PutNoteOutput.serializer())

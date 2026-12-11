@@ -8,6 +8,8 @@ let package = Package(
   platforms: [.macOS(.v14)],
   targets: [
     .target(name: "App", swiftSettings: strict),
+    .target(name: "Server", dependencies: ["App"], swiftSettings: strict),
     .testTarget(name: "AppTests", dependencies: ["App"], swiftSettings: strict),
+    .testTarget(name: "ServerTests", dependencies: ["App", "Server"], swiftSettings: strict),
   ]
 )

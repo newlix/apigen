@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Swift's wire tests run twice: here on Linux, as the servers run them, and on the Mac, whose Foundation the apps have.
+# Swift's tests run twice: here on Linux, as the servers run them, and on the Mac, whose Foundation the apps have.
 set -uo pipefail
 
 [ $# -eq 1 ] || { echo "usage: ./integration.sh <ssh host of a Mac that runs Swift>" >&2; exit 2; }
@@ -9,7 +9,9 @@ mac=$1
 failed=0
 
 wire_tests=4
+server_tests=7
 kotlin_report=TEST-app.api.ApiWireTest.xml
+server_tests_file=Tests/ServerTests/APIServerTests.swift
 
 work=$(mktemp -d)
 remote=""
@@ -35,13 +37,14 @@ why() { grep -E '✘|↳|error:' "$1" | head -60; }
 copy() { tar -C "$root" --exclude .build --exclude .gradle --exclude .kotlin --exclude build -cf - "integration/$1" integration/wire.json; }
 
 swift_result() {
-  local ran
-  # Swift Testing's last line; XCTest's "Executed 0 tests" alone would exit 0 too
-  if ran=$(grep -E "Test run with $wire_tests tests in 1 suite passed" "$2"); then
-    result "$1" passed "${ran#*✔ }"
+  local wire server
+  # Swift Testing's last line of each test target; XCTest's "Executed 0 tests" alone would exit 0 too
+  if wire=$(grep -E "Test run with $wire_tests tests in 1 suite passed" "$2") &&
+    server=$(grep -E "Test run with $server_tests tests in 1 suite passed" "$2"); then
+    result "$1" passed "${wire#*✔ }; ${server#*✔ }"
   else
     why "$2"
-    result "$1" failed "the $wire_tests wire tests did not all run and pass"
+    result "$1" failed "the $wire_tests wire tests and the $server_tests server tests did not all run and pass"
   fi
 }
 
@@ -49,6 +52,7 @@ PATH=$HOME/.local/share/swiftly/bin:$PATH
 if ! command -v swift >/dev/null; then
   result generated not-run "no swift here"
   result "swift (Linux)" not-run "no swift here"
+  result "swift (unhandled method)" not-run "no swift here"
 else
   if (cd "$root" && env -u SWIFTRPC_UPDATE swift test --filter theIntegrationProjectsHoldWhatTheModuleWritesNow) >"$work/generated.out" 2>&1 &&
     grep -Eq 'Test run with 1 test in .* passed' "$work/generated.out"; then
@@ -60,8 +64,21 @@ else
   if mkdir "$work/linux" && copy swift | tar -C "$work/linux" -xf -; then
     (cd "$work/linux/integration/swift" && env -u SWIFTRPC_UPDATE swift test) >"$work/linux.out" 2>&1
     swift_result "swift (Linux)" "$work/linux.out"
+    # in the copy just built, each of the tests' handlers loses one method's function
+    sed -i -e 's/^  func putDraft(/  func putDraftOfAnotherName(/' -e 's/^  func putNote(/  func putNoteOfAnotherName(/' \
+      "$work/linux/integration/swift/$server_tests_file"
+    if (cd "$work/linux/integration/swift" && swift build --build-tests) >"$work/unhandled.out" 2>&1; then
+      result "swift (unhandled method)" failed "a handler with no function for a method of the server's file compiled"
+    elif grep -q "does not conform to protocol 'APISignedOutHandler'" "$work/unhandled.out" &&
+      grep -q "does not conform to protocol 'APISignedInHandler'" "$work/unhandled.out"; then
+      result "swift (unhandled method)" passed "a handler with no function for a method does not compile"
+    else
+      why "$work/unhandled.out"
+      result "swift (unhandled method)" failed "the build failed, and not for the handler's missing function"
+    fi
   else
     result "swift (Linux)" failed "integration/swift could not be copied"
+    result "swift (unhandled method)" not-run "integration/swift could not be copied"
   fi
 fi
 

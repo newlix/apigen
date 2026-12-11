@@ -3,8 +3,9 @@
 Agents write this project entirely, and it is fully optimized for agent vibe coding, debugging, and RSI.
 
 Writes both sides' code of an API from one schema: the Swift file a Swift server and its Swift apps compile, and, when
-asked, the Kotlin file of an Android app. Each holds the API's types with their JSON names and one client function per
-method. A missing or null key reads as the field's zero value, so a server can drop a field without breaking an app
+asked, the Kotlin file of an Android app and the Swift file of the server's handlers. The first two hold the API's
+types with their JSON names and one client function per method; the server's holds one function per method for the
+server to write, so a method the server does not handle does not compile. A missing or null key reads as the field's zero value, so a server can drop a field without breaking an app
 already installed. The Swift types are public, `Codable`, `Hashable` and `Sendable`, with a public memberwise init
 whose every argument defaults to its field's zero value.
 
@@ -60,10 +61,11 @@ import SwiftRPC
 
 func config() -> Config {
   Config(
-    methods: [.post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput")],
+    methods: [.post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn)],
     otherTypes: ["ErrorBody"], pathPrefix: "v1/", schemaFolder: "Schema/",
     swiftFile: "Sources/API/API.generated.swift",
-    kotlin: Kotlin(file: "android/app/src/main/java/app/api/Api.generated.kt", package: "app.api"))
+    kotlin: Kotlin(file: "android/app/src/main/java/app/api/Api.generated.kt", package: "app.api"),
+    server: nil)
 }
 
 do {
@@ -96,8 +98,10 @@ import Testing
 
 ## Config
 
-- `methods`: the calls an app makes, each `.post(name:input:output:)` or `.get(name:output:)`. A get is sent as a
-  GET with no body, and has no Kotlin client. A method the apps never call is left out.
+- `methods`: the calls an app makes, each `.post(name:input:output:access:)` or `.get(name:output:)`. `access` is
+  `.signedOut` for a method called before sign-in and `.signedIn` for one of a signed-in caller. A get is sent as a
+  GET with no body, is called signed out, as a cache in front of the server can answer it, and has no Kotlin client.
+  A method the apps never call is left out.
 - `otherTypes`: the types the apps read besides the methods' inputs and outputs (an error response's body).
 - `pathPrefix`: what every method's path starts with, relative to the server's base URL: `""` or folders each ending
   in a slash, `"v1/"`. The generated files hold it as `API.pathPrefix` and `API_PATH_PREFIX`.
@@ -106,9 +110,43 @@ import Testing
   (`../android/…`), and `swiftFile` is outside `schemaFolder`. Name them `*.generated.swift` and `*.generated.kt`, so
   tools and agents can tell a generated file by its name. `kotlin.package` is the package the Kotlin file declares
   (`app.api`). `kotlin: nil` writes no Kotlin file.
+- `server`: `Server(file:apiModule:)`, the file of the server's handlers and the module that compiles `swiftFile`,
+  which it imports; name the file `*.generated.swift` too, outside `schemaFolder` and in another folder than
+  `swiftFile`'s, a target the apps do not compile. `server: nil` writes
+  none.
 
 The generated client functions call `APITransport.post` (and `get`), which the app implements; in Kotlin,
 `ApiTransport.post`, which writes and reads with `ApiJson`. Who needs a token is that transport's business.
+
+## Server
+
+The server's file holds two protocols, each with one function per method: `APISignedOutHandler`, and
+`APISignedInHandler`, whose functions also take who calls, a type the server chooses as `Identity`. An API with no
+method of one kind has no protocol of that kind.
+
+```swift
+struct SignedIn: APISignedInHandler {
+  func putNote(_ input: API.PutNoteInput, as identity: UserID) async throws -> API.PutNoteOutput {
+    …
+  }
+}
+```
+
+`apiResponse` answers one request: the server gives it `.post(name:body:)` or `.get(name:)`, the name being the
+path after `API.pathPrefix`, its handlers, and `identity`, which reads who calls from the request and throws when
+nobody is signed in. It calls `identity` for a signed-in method alone, before it reads the input, and returns the
+output as JSON.
+
+```swift
+let body = try await apiResponse(
+  to: .post(name: name, body: requestBody), signedOut: SignedOut(), signedIn: SignedIn()
+) { try await userID(of: request) }
+```
+
+It throws an `APIRequestError` for a request that reaches no handler: `.noSuchMethod` (a 404), `.wrongVerb`, a get
+that was posted or a post that was got (a 405), and `.unreadableInput`, a body that is not the method's input (a
+400). Every other error is the handler's own, `identity`'s, or the `EncodingError` of an output JSON cannot hold (a
+`Double` that is no number).
 
 A field is written `var name: Type`, where the name begins with a small letter and is not `self` or `hashValue` (a
 JSON name of another spelling is a case's raw value in `CodingKeys`), and the type is `String`, `Bool`, `Int`, `Int64`
@@ -140,19 +178,22 @@ seconds as a `Double`, writes the nearest.
 
 The wire format (JSON names, zero values for missing keys, number precision, times) is tested on this module's own schema,
 `Tests/SwiftRPCTests/Fixtures/Wire.swift`, whose fields hold every shape `generate` takes; a test fails when it takes a
-shape no such field holds. `integration/` holds what the module writes from it: the two generated API files, a sample
-of every type in `wire.json`, and each app's wire tests. Each number's sample is one a narrower reader changes (an odd
+shape no such field holds. `integration/` holds what the module writes from it: the two generated API files and the
+server's, a sample of every type in `wire.json`, and each app's wire tests; the server tests beside them are written
+by hand. Each number's sample is one a narrower reader changes (an odd
 `Int` or `Int64` above 2^53, a `Double` a third past an integer, a time off the whole second). `swift test` fails
 while a file under `integration/` is stale, and `SWIFTRPC_UPDATE=1 swift test` rewrites them.
 
 `./integration.sh <mac-ssh-host>`, from Linux, runs these and prints each as ran and passed, FAILED or NOT RUN, with
 what a failing test wanted and got:
 - generated: the module's test that `integration/` holds what the module writes now;
-- Swift: `swift test` in `integration/swift`, on Linux and on the Mac given: every type decodes its sample and
-  encodes it back digit for digit, reads a missing, null or unknown key as its zero values, is built by its
-  memberwise init with no argument and with one (an `Int`) as distinct dictionary keys, and writes a time the app made
-  to the millisecond and refuses a text where a time goes;
-- Kotlin: `./gradlew test` in `integration/kotlin`, the same four tests.
+- Swift: `swift test` in `integration/swift`, on Linux and on the Mac given. The four wire tests: every type decodes
+  its sample and encodes it back digit for digit, reads a missing, null or unknown key as its zero values, is built by
+  its memberwise init with no argument and with one (an `Int`) as distinct dictionary keys, and writes a time the app
+  made to the millisecond and refuses a text where a time goes. The seven server tests: `apiResponse` answers each
+  kind of method from its handler, and throws what `identity` and a handler throw and each `APIRequestError`;
+- unhandled method: on Linux, the server's file with one more method does not compile with the tests' handlers;
+- Kotlin: `./gradlew test` in `integration/kotlin`, the same four wire tests.
 
 It exits non-zero unless each ran and passed.
 
@@ -162,6 +203,7 @@ It exits non-zero unless each ran and passed.
 scripts/gate.sh <mac-ssh-host>
 ```
 
-swift-format's lint with `.swift-format`, no `@testable` in `Tests/AcceptanceTests`, the build with every warning
+swift-format's lint with `.swift-format`, no `@testable` in `Tests/AcceptanceTests`, no default on an argument of
+`Method.post`, the build with every warning
 an error, `swift test`, and `./integration.sh`; it prints each step with its seconds, then `gate: ok`. Both scripts
 run `swift test` with `SWIFTRPC_UPDATE` unset: they check `integration/` and never rewrite it.

@@ -387,4 +387,8 @@ extension APITransport {
     public func listShelves() async throws -> API.ListShelvesOutput {
         try await get("ListShelves")
     }
+
+    public func putDraft(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput {
+        try await post("PutDraft", input)
+    }
 }

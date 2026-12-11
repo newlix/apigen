@@ -9,17 +9,22 @@ let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 
 private let schemaFolder = "Tests/SwiftRPCTests/Fixtures/"
 private let kotlinPackage = "app.api"
+private let serverFile = "integration/swift/Sources/Server/API.server.generated.swift"
 
 func integrationKotlin() -> Config {
   Config(
     methods: [
-      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput"),
-      .post(name: "ListShelves", input: "ListShelvesInput", output: "ListShelvesOutput"),
+      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn),
+      .post(
+        name: "ListShelves", input: "ListShelvesInput", output: "ListShelvesOutput",
+        access: .signedOut),
+      .post(name: "PutDraft", input: "PutNoteInput", output: "PutNoteOutput", access: .signedOut),
     ],
     otherTypes: ["Extra", "ErrorBody"], pathPrefix: "v1/", schemaFolder: schemaFolder,
     swiftFile: "integration/swift/Sources/App/API.generated.swift",
     kotlin: Kotlin(
-      file: "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt", package: kotlinPackage))
+      file: "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt", package: kotlinPackage),
+    server: nil)
 }
 
 private func integrationSwift() -> Config {
@@ -27,13 +32,14 @@ private func integrationSwift() -> Config {
   config.methods[1] = .get(name: "ListShelves", output: "ListShelvesOutput")
   config.otherTypes.append("ListShelvesInput")
   config.kotlin = nil
+  config.server = Server(file: serverFile, apiModule: "App")
   return config
 }
 
 extension Method {
   var typeNames: [String] {
     switch self {
-    case .post(_, let input, let output): [input, output]
+    case .post(_, let input, let output, _): [input, output]
     case .get(_, let output): [output]
     }
   }
@@ -125,6 +131,7 @@ struct IntegrationTests {
     let wire = try fixture()
     let files = [
       swift.swiftFile: try #require(try generate(swift, root: root)[swift.swiftFile]),
+      serverFile: try #require(try generate(swift, root: root)[serverFile]),
       kotlinFile: try #require(try generate(kotlin, root: root)[kotlinFile]),
       WireFixture.fixtureFile: try wire.fixture,
       WireFixture.swiftTestFile: try wire.swiftTest(),
