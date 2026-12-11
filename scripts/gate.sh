@@ -29,7 +29,16 @@ tests() {
   grep -Eq 'Test run with [1-9][0-9]* tests? in .* passed' "$logs/$step.log" || { echo "no test ran"; return 1; }
 }
 
+# an acceptance test goes in and reads back through the public API alone, as a repository that uses the module does
+acceptance() {
+  if grep -rn '@testable' Tests/AcceptanceTests; then
+    echo "Tests/AcceptanceTests imports with @testable: a test that needs what is not public is a unit test, in Tests/SwiftRPCTests"
+    return 1
+  fi
+}
+
 run format scripts/swift-format.sh lint
+run acceptance acceptance
 run build swift build --build-tests
 run test tests
 run apps ./integration.sh "$mac"
