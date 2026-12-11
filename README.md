@@ -110,7 +110,8 @@ The generated client functions call `APITransport.post` (and `get`), which the a
 
 A field is written `var name: Type`, where the type is `String`, `Bool`, `Int`, `Int64` (Kotlin `Long` for both; 64
 bits on every server and phone these run on), `Double`, `Date?`, `T?`, `[T]` or a struct of the schema, found by its
-own name wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else.
+own name wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else,
+and its `CodingKeys` holds cases alone, one for each field.
 What `generate`, `write` and `staleFiles` cannot write they refuse by throwing a `Refusal`. One about the schema opens
 with its file and line and names the type, the field and the way to write it; one about the `Config` names its value:
 
@@ -156,5 +157,7 @@ It exits non-zero unless each ran and passed.
 scripts/gate.sh <mac-ssh-host>
 ```
 
-swift-format's lint with `.swift-format`, the build with every warning an error, `swift test`, and
-`./integration.sh`; it prints each step with its seconds, then `gate: ok`.
+swift-format's lint with `.swift-format`, no `@testable` in `Tests/AcceptanceTests`, the build with every warning
+an error, `swift test`, and
+`./integration.sh`; it prints each step with its seconds, then `gate: ok`. Both scripts run `swift test` with
+`SWIFTRPC_UPDATE` unset: they check `integration/` and never rewrite it.

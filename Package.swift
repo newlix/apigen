@@ -23,7 +23,13 @@ let package = Package(
       ],
       swiftSettings: strict),
     .testTarget(
-      name: "SwiftRPCTests", dependencies: ["SwiftRPC"], swiftSettings: strict),
+      name: "SwiftRPCTests",
+      dependencies: [
+        "SwiftRPC",
+        .product(name: "SwiftSyntax", package: "swift-syntax"),
+        .product(name: "SwiftParser", package: "swift-syntax"),
+      ],
+      swiftSettings: strict),
     .testTarget(
       name: "AcceptanceTests", dependencies: ["SwiftRPC"], swiftSettings: strict),
   ]

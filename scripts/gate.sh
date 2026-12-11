@@ -4,29 +4,36 @@
 # "gate: ok".
 #
 #   scripts/gate.sh MAC    MAC: the ssh host of a Mac that runs Swift
-set -Eeuo pipefail
+set -euo pipefail
 [ $# -eq 1 ] || { echo "usage: scripts/gate.sh <ssh host of a Mac that runs Swift>" >&2; exit 2; }
 mac=$1
 cd "$(dirname "$0")/.."
 PATH=$HOME/.local/share/swiftly/bin:$PATH
-logs=$(mktemp -d)
-trap 'rm -rf "$logs"' EXIT
-step=setup
-exec 3>&1
-trap '{ cat "$logs/$step.log" 2>/dev/null || true; echo "gate: failed at $step"; } >&3' ERR
 
+# one step: its name, then its command, whose output is printed only when it fails
 run() {
-  step=$1
+  local step=$1 output
   shift
   SECONDS=0
-  "$@" >"$logs/$step.log" 2>&1
-  echo "$step: ok (${SECONDS}s)"
+  if output=$("$@" 2>&1); then
+    echo "$step: ok (${SECONDS}s)"
+  else
+    printf '%s\n' "$output"
+    echo "gate: failed at $step"
+    exit 1
+  fi
 }
 
-# swift test exits 0 when no test ran; a step that ran none fails
+# swift test exits 0 when no test ran; a test target that ran none fails the step. SWIFTRPC_UPDATE is unset: the gate checks
+# integration/ and never rewrites it.
 tests() {
-  swift test --skip-build
-  grep -Eq 'Test run with [1-9][0-9]* tests? in .* passed' "$logs/$step.log" || { echo "no test ran"; return 1; }
+  local output status=0
+  output=$(env -u SWIFTRPC_UPDATE swift test --skip-build 2>&1) || status=$?
+  printf '%s\n' "$output"
+  [ "$status" -eq 0 ] || return "$status"
+  local ran
+  ran=$(grep -Ec 'Test run with [1-9][0-9]* tests? in .* passed' <<<"$output") || true
+  [ "$ran" -eq 2 ] || { echo "$ran test targets ran tests and passed, not the 2 the package has"; return 1; }
 }
 
 # an acceptance test goes in and reads back through the public API alone, as a repository that uses the module does

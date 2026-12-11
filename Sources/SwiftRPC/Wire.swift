@@ -69,18 +69,18 @@ struct Structure: Equatable {
   var hasTime: Bool { fields.contains { $0.type == .time } }
 }
 
-/// The names a struct of the API cannot take: the types a field's type is read as, and the types the generated files
-/// name without their module or package.
+/// The names a struct of the API cannot take: the types a field's type is read as, and what the generated files
+/// declare or name without its module or package. WireTests reads the names out of the generated files and fails
+/// while one of them is not here.
 let takenNames: Set<String> = [
   // the Swift file
   "String", "Bool", "Int", "Int64", "Double", "Date", "API", "APITransport", "CodingKeys",
-  "CodingKey", "Decoder",
-  "Encoder", "Codable", "Hashable", "Sendable", "Foundation", "Type", "Protocol",
+  "CodingKey", "Decoder", "Encoder", "Codable", "Hashable", "Sendable", "Foundation", "Type",
+  "Protocol",
   // the Kotlin file
   "Boolean", "Long", "List", "Json", "KSerializer", "SerialName", "Serializable",
-  "SerialDescriptor",
-  "PrimitiveSerialDescriptor", "PrimitiveKind", "JsonDecoder", "ApiJson", "ApiTimeSerializer",
-  "ApiTransport",
+  "SerialDescriptor", "PrimitiveSerialDescriptor", "PrimitiveKind", "JsonDecoder", "ApiJson",
+  "ApiTimeSerializer", "ApiTransport", "API_PATH_PREFIX",
 ]
 
 /// A type the Config names, with the Config's own words for where: "the method PutNote's input".
@@ -190,7 +190,7 @@ private struct Walk {
     }
     if takenNames.contains(name) {
       throw Refusal(
-        "a struct of the API is named \(name), the name of a type the apps' code uses; give it another name",
+        "a struct of the API is named \(name), a name the generated files use; give it another name",
         file: file, line: declaration.line)
     }
     if let problem = declaration.problems.first {

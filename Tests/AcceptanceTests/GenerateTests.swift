@@ -268,6 +268,9 @@ struct GenerateTests {
   private static let holds =
     "a schema struct holds fields (var name: Type), a CodingKeys enum and nested structs, nothing else"
 
+  private static let keys =
+    "a CodingKeys enum holds cases alone, each written case name or case name = \"json_name\""
+
   private static let read =
     "a field's type is String, Bool, Int, Int64, Double, Date?, T?, [T] or a struct declared under \(fixtureFolder)"
 
@@ -320,7 +323,7 @@ struct GenerateTests {
     ),
     (
       "struct A { var api: API }\nstruct API {}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named API, the name of a type the apps' code uses; give it another name"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named API, a name the generated files use; give it another name"
     ),
     (
       "struct A { var tags: [String: [String]] }",
@@ -440,7 +443,7 @@ struct GenerateTests {
     ),
     (
       "struct A { var long: Long }\nstruct Long {}",
-      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named Long, the name of a type the apps' code uses; give it another name"
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named Long, a name the generated files use; give it another name"
     ),
     (
       "struct A { var a: [String: Int }",
@@ -541,6 +544,30 @@ struct GenerateTests {
     (
       "struct A { var kind: Kind }\n\nstruct Kind {}\nstruct Kind {}",
       "swift-rpc: \(fixtureFolder)Wire/A.swift:3: Kind is declared here and at \(fixtureFolder)Wire/A.swift:4; the apps name each type once"
+    ),
+    (
+      "struct A { var a: String; enum CodingKeys: String, CodingKey { case a; var stringValue: String { \"x\" } } }",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:1: A's CodingKeys has the member `var stringValue: String`; \(keys)"
+    ),
+    (
+      "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey {\n    case a\n#if DEBUG\n    case a = \"debug_a\"\n#endif\n  }\n}",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:5: A's CodingKeys has members under #if; \(keys)"
+    ),
+    (
+      "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey {\n    case a(Int)\n  }\n}",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:4: A's CodingKeys has the case a with an associated value; \(keys)"
+    ),
+    (
+      "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey { case a = \"x\" }\n  enum CodingKeys: String, CodingKey { case a = \"y\" }\n}",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:4: A declares CodingKeys twice"
+    ),
+    (
+      "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey {\n    case a = \"x\"\n    case a = \"y\"\n  }\n}",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:5: A's CodingKeys declares a twice"
+    ),
+    (
+      "struct A { var prefix: API_PATH_PREFIX }\nstruct API_PATH_PREFIX {}",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named API_PATH_PREFIX, a name the generated files use; give it another name"
     ),
   ])
   func generateRefusesWhatTheAppsCannotRead(source: String, want: String) {
@@ -779,6 +806,29 @@ struct GenerateTests {
     } throws: { error in
       "\(error)" == "swift-rpc: \(fixtureFolder)Bad.swift:1: the file is not UTF-8 text"
     }
+  }
+
+  /// Of several files that are not UTF-8 the first by its path is named, whatever order the file system lists them in.
+  @Test func ofSeveralFilesThatAreNotUTF8TheFirstByItsPathIsNamed() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(
+      path: "swift-rpc-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let sources = folder.appending(path: fixtureFolder)
+    try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+    for number in 10..<50 {
+      try Data([0xFF, 0xFE, 0x41]).write(to: sources.appending(path: "Bad\(number).swift"))
+    }
+    #expect {
+      _ = try generate(withKotlin(), root: folder)
+    } throws: { error in
+      "\(error)" == "swift-rpc: \(fixtureFolder)Bad10.swift:1: the file is not UTF-8 text"
+    }
+  }
+
+  /// Only a file is a schema file: a folder named as one is read for the Swift files under it.
+  @Test func aFolderNamedAsASwiftFileIsReadForTheFilesUnderIt() {
+    let written = kotlin(roots: ["A"], ["Wire.swift/A.swift": "struct A { var a: String }"])
+    #expect(fields(of: "A", in: written) == "    @SerialName(\"a\") val a: String = \"\",\n")
   }
 
   /// The Swift package is one folder of a repository and the Android app another: a path may leave root.

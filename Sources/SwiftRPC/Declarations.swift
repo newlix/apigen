@@ -166,23 +166,30 @@ private final class Collector: SyntaxVisitor {
           "\(name)'s CodingKeys is not an enum of String raw values; write enum CodingKeys: String, CodingKey"
         )
       }
-      declared.codingKeys = cases(of: keys)
+      if declared.codingKeys != nil {
+        problem("\(name) declares CodingKeys twice")
+      } else {
+        declared.codingKeys = cases(of: keys, into: &declared)
+      }
     } else if let alias = member.as(TypeAliasDeclSyntax.self), alias.name.text == "CodingKeys" {
       problem(
         "\(name) names its CodingKeys by a typealias; declare enum CodingKeys: String, CodingKey in the struct"
       )
     } else if !member.is(StructDeclSyntax.self) {
-      let what: String =
-        if member.is(IfConfigDeclSyntax.self) {
-          "members under #if"
-        } else if let function = member.as(FunctionDeclSyntax.self) {
-          "the function \(function.name.text)"
-        } else if member.is(InitializerDeclSyntax.self) {
-          "an init"
-        } else {
-          "the member `\(member.trimmedDescription.prefix { $0 != "{" && $0 != "\n" }.trimmingCharacters(in: .whitespaces))`"
-        }
-      problem("\(name) has \(what); \(memberRule)")
+      problem("\(name) has \(description(of: member)); \(memberRule)")
+    }
+  }
+
+  /// A member that is no field, in a refusal's words.
+  private func description(of member: DeclSyntax) -> String {
+    if member.is(IfConfigDeclSyntax.self) {
+      "members under #if"
+    } else if let function = member.as(FunctionDeclSyntax.self) {
+      "the function \(function.name.text)"
+    } else if member.is(InitializerDeclSyntax.self) {
+      "an init"
+    } else {
+      "the member `\(member.trimmedDescription.prefix { $0 != "{" && $0 != "\n" }.trimmingCharacters(in: .whitespaces))`"
     }
   }
 
@@ -239,12 +246,30 @@ private final class Collector: SyntaxVisitor {
     }
   }
 
-  private func cases(of keys: EnumDeclSyntax) -> [KeyCase] {
+  /// The cases of a CodingKeys enum. Anything else it holds is a problem of the struct, as its JSON names would
+  /// not be what its cases say.
+  private func cases(of keys: EnumDeclSyntax, into declared: inout StructDeclaration) -> [KeyCase] {
+    let enumName = "\(declared.name)'s CodingKeys"
     var cases: [KeyCase] = []
     for member in keys.memberBlock.members {
-      guard let declaration = member.decl.as(EnumCaseDeclSyntax.self) else { continue }
+      guard let declaration = member.decl.as(EnumCaseDeclSyntax.self) else {
+        declared.problems.append(
+          Problem(
+            line: line(of: member),
+            text: "\(enumName) has \(description(of: member.decl)); \(keysRule)"))
+        continue
+      }
       for element in declaration.elements {
         let name = element.name.text.filter { $0 != "`" }
+        func problem(_ text: String) {
+          declared.problems.append(Problem(line: line(of: element), text: text))
+        }
+        if element.parameterClause != nil {
+          problem("\(enumName) has the case \(name) with an associated value; \(keysRule)")
+        }
+        if cases.contains(where: { $0.name == name }) {
+          problem("\(enumName) declares \(name) twice")
+        }
         if let raw = element.rawValue?.value {
           cases.append(
             KeyCase(
@@ -257,6 +282,9 @@ private final class Collector: SyntaxVisitor {
     }
     return cases
   }
+
+  private let keysRule =
+    "a CodingKeys enum holds cases alone, each written case name or case name = \"json_name\""
 
   /// The text of a string literal of one segment with no interpolation and no escape, else nil.
   private func plainString(_ expression: ExprSyntax) -> String? {

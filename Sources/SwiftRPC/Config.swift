@@ -54,12 +54,6 @@ public enum Method: Sendable {
     case .post(let name, _, _), .get(let name, _): name
     }
   }
-
-  var output: String {
-    switch self {
-    case .post(_, _, let output), .get(_, let output): output
-    }
-  }
 }
 
 /// What swift-rpc cannot write, in words that name the type and the field.

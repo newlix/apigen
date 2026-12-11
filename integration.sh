@@ -3,7 +3,7 @@
 # swift test) here, where the servers' Linux runs it, and on the Mac given, where the apps' Foundation does; Kotlin
 # (integration/kotlin, ./gradlew test) here. Each prints "ran and passed", "FAILED" or "NOT RUN"; the exit is non-zero
 # unless every one ran and passed. Before them it runs the module's test that the projects hold what the module writes
-# now.
+# now. Every swift test runs with SWIFTRPC_UPDATE unset: this checks integration/ and never rewrites it.
 #
 #   ./integration.sh MAC    MAC: the ssh host of a Mac that runs Swift
 set -uo pipefail
@@ -13,6 +13,22 @@ set -uo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
 mac=$1
 failed=0
+
+# What Tests/SwiftRPCTests/WireFixture.swift writes into the apps' test files; the module's test
+# theAppsTestFilesHoldWhatIntegrationShLooksFor fails when one of these is no longer so.
+wire_tests=4
+kotlin_report=TEST-app.api.ApiWireTest.xml
+
+# every run's output file and copy is under $work; $remote is the Mac's folder once it is made
+work=$(mktemp -d)
+remote=""
+cleanup() {
+  rm -rf "$work"
+  [ -z "$remote" ] || ssh "$mac" "rm -rf '$remote'"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 result() { # language, what happened (passed, failed, not-run), what ran
   case $2 in
@@ -26,66 +42,64 @@ result() { # language, what happened (passed, failed, not-run), what ran
 # a failed run's lines that say why: each failing test, its message and values (↳), a compiler's error
 why() { grep -E '✘|↳|error:' "$1" | head -60; }
 
-# the integration project of $1 with the fixture beside it, as the repository lays them out
+# the integration project of $1 with the fixture beside it, as the repository lays them out: a tar stream
 copy() { tar -C "$root" --exclude .build --exclude .gradle --exclude .kotlin --exclude build -cf - "integration/$1" integration/wire.json; }
 
-# what one run of integration/swift printed, under the name of where it ran
-swift_result() { # name, output file, why nothing ran
+# what one run of integration/swift that started printed, under the name of where it ran
+swift_result() { # name, the run's output file
+  local ran
   # Swift Testing's last line; XCTest's "Executed 0 tests" alone would exit 0 too
-  if ran=$(grep -E 'Test run with 4 tests in 1 suite passed' "$2"); then
+  if ran=$(grep -E "Test run with $wire_tests tests in 1 suite passed" "$2"); then
     result "$1" passed "${ran#*✔ }"
-  elif [ -s "$2" ]; then
-    why "$2"
-    result "$1" failed "the 4 wire tests did not all run and pass"
   else
-    result "$1" not-run "$3"
+    why "$2"
+    result "$1" failed "the $wire_tests wire tests did not all run and pass"
   fi
 }
 
 PATH=$HOME/.local/share/swiftly/bin:$PATH
-out=$(mktemp)
 if ! command -v swift >/dev/null; then
   result generated not-run "no swift here"
-elif (cd "$root" && swift test --filter theIntegrationProjectsHoldWhatTheModuleWritesNow) >"$out" 2>&1 &&
-  grep -Eq 'Test run with 1 test in .* passed' "$out"; then
-  result generated passed "integration/ holds what the module writes now"
+  result "swift (Linux)" not-run "no swift here"
 else
-  why "$out"
-  result generated failed "integration/ is stale, or the module's test of it did not run"
-fi
-: >"$out"
-if command -v swift >/dev/null; then
-  dir=$(mktemp -d)
-  if copy swift | tar -C "$dir" -xf -; then
-    (cd "$dir/integration/swift" && swift test) >"$out" 2>&1
+  if (cd "$root" && env -u SWIFTRPC_UPDATE swift test --filter theIntegrationProjectsHoldWhatTheModuleWritesNow) >"$work/generated.out" 2>&1 &&
+    grep -Eq 'Test run with 1 test in .* passed' "$work/generated.out"; then
+    result generated passed "integration/ holds what the module writes now"
   else
-    echo "error: integration/swift could not be copied" >"$out"
+    why "$work/generated.out"
+    result generated failed "integration/ is stale, or the module's test of it did not run"
   fi
-  rm -rf "$dir"
+  if mkdir "$work/linux" && copy swift | tar -C "$work/linux" -xf -; then
+    (cd "$work/linux/integration/swift" && env -u SWIFTRPC_UPDATE swift test) >"$work/linux.out" 2>&1
+    swift_result "swift (Linux)" "$work/linux.out"
+  else
+    result "swift (Linux)" failed "integration/swift could not be copied"
+  fi
 fi
-swift_result "swift (Linux)" "$out" "no swift here"
-: >"$out"
-if dir=$(ssh "$mac" 'command -v swift >/dev/null && mktemp -d'); then
-  copy swift | ssh "$mac" "tar -C '$dir' -xf - && cd '$dir/integration/swift' && swift test" >"$out" 2>&1
-  ssh "$mac" "rm -rf '$dir'"
-fi
-swift_result "swift (Darwin)" "$out" "$mac is not reached by ssh or has no swift"
-rm -f "$out"
 
-if command -v java >/dev/null; then
-  dir=$(mktemp -d)
-  copy kotlin | tar -C "$dir" -xf -
-  out=$(cd "$dir/integration/kotlin" && ./gradlew test --console=plain 2>&1)
-  if grep -q 'tests="4" skipped="0" failures="0" errors="0"' "$dir/integration/kotlin/build/test-results/test/TEST-app.api.ApiWireTest.xml" 2>/dev/null; then
-    result kotlin passed "4 tests ran, 0 failed"
-  else
-    grep -E 'FAILED|AssertionError|e: ' <<<"$out" | head -20
-    # what each failing test wanted and got is in the report alone
-    grep -ho '<failure message="[^"]*"' "$dir"/integration/kotlin/build/test-results/test/*.xml 2>/dev/null | head -20
-    result kotlin failed "the 4 wire tests did not all run and pass"
-  fi
-  rm -rf "$dir"
+if remote=$(ssh "$mac" 'command -v swift >/dev/null && mktemp -d'); then
+  copy swift |
+    ssh "$mac" "tar -C '$remote' -xf - && cd '$remote/integration/swift' && env -u SWIFTRPC_UPDATE swift test" >"$work/darwin.out" 2>&1
+  swift_result "swift (Darwin)" "$work/darwin.out"
 else
+  remote=""
+  result "swift (Darwin)" not-run "$mac is not reached by ssh or has no swift"
+fi
+
+if ! command -v java >/dev/null; then
   result kotlin not-run "no java here"
+elif ! { mkdir "$work/kotlin" && copy kotlin | tar -C "$work/kotlin" -xf -; }; then
+  result kotlin failed "integration/kotlin could not be copied"
+else
+  (cd "$work/kotlin/integration/kotlin" && ./gradlew test --console=plain) >"$work/kotlin.out" 2>&1
+  reports=$work/kotlin/integration/kotlin/build/test-results/test
+  if grep -q "tests=\"$wire_tests\" skipped=\"0\" failures=\"0\" errors=\"0\"" "$reports/$kotlin_report" 2>/dev/null; then
+    result kotlin passed "$wire_tests tests ran, 0 failed"
+  else
+    grep -E 'FAILED|AssertionError|e: ' "$work/kotlin.out" | head -20
+    # what each failing test wanted and got is in the report alone
+    grep -ho '<failure message="[^"]*"' "$reports"/*.xml 2>/dev/null | head -20
+    result kotlin failed "the $wire_tests wire tests did not all run and pass"
+  fi
 fi
 exit $failed

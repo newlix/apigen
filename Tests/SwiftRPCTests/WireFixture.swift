@@ -84,7 +84,7 @@ struct WireFixture {
   }
 
   /// A value of the type, by the count it adds one to.
-  func sample(_ type: Wire, path: String, count n: inout Int) throws -> JSON {
+  private func sample(_ type: Wire, path: String, count n: inout Int) throws -> JSON {
     n += 1
     switch type {
     case .string: return .string(path)

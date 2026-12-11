@@ -7,7 +7,7 @@ private func escapedName(_ field: Field) -> String {
 }
 
 /// A field's type inside `enum API`.
-func swiftType(_ type: FieldType) -> String {
+private func swiftType(_ type: FieldType) -> String {
   switch type {
   // Foundation's, whatever the API names a type of its own
   case .time: "Foundation.Date?"
@@ -17,7 +17,7 @@ func swiftType(_ type: FieldType) -> String {
 
 /// A type that is no time inside `enum API`; with the prefix "API." where code outside it names the type (the
 /// init(from:) extensions): every struct, at any depth, is API.X there.
-func swiftType(_ type: Wire, structPrefix: String = "") -> String {
+private func swiftType(_ type: Wire, structPrefix: String = "") -> String {
   switch type {
   case .string: "String"
   case .bool: "Bool"
@@ -31,7 +31,7 @@ func swiftType(_ type: Wire, structPrefix: String = "") -> String {
 }
 
 /// What a missing or null key reads as: a field the server dropped keeps its zero value in an installed app.
-func swiftDefault(_ type: FieldType) -> String {
+private func swiftDefault(_ type: FieldType) -> String {
   switch type {
   case .value(.string): "\"\""
   case .value(.bool): "false"

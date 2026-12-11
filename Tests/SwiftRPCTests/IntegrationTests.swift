@@ -3,7 +3,7 @@ import Testing
 
 @testable import SwiftRPC
 
-private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent()
   .deletingLastPathComponent()
 
@@ -11,7 +11,7 @@ private let schemaFolder = "Tests/SwiftRPCTests/Fixtures/"
 private let kotlinPackage = "app.api"
 
 /// The module's own schema for the Kotlin project, every method a POST.
-private func integrationKotlin() -> Config {
+func integrationKotlin() -> Config {
   Config(
     methods: [
       .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput"),
@@ -34,7 +34,7 @@ private func integrationSwift() -> Config {
 }
 
 extension Method {
-  fileprivate var typeNames: [String] {
+  var typeNames: [String] {
     switch self {
     case .post(_, let input, let output): [input, output]
     case .get(_, let output): [output]
@@ -42,7 +42,7 @@ extension Method {
   }
 }
 
-private func schema() throws -> [(file: String, text: String)] {
+func schema() throws -> [(file: String, text: String)] {
   let file = schemaFolder + "Wire.swift"
   return [(file, try String(contentsOf: root.appending(path: file), encoding: .utf8))]
 }
@@ -182,7 +182,7 @@ struct IntegrationTests {
     let wire = WireFixture(structures: [])
     for after in 0..<50 {
       var n = after
-      guard case .integer(let whole) = try wire.sample(.int64, path: "x", count: &n) else {
+      guard case .integer(let whole) = try wire.sample(.value(.int64), path: "x", count: &n) else {
         Issue.record("an Int64's sample is no integer")
         return
       }
@@ -194,7 +194,8 @@ struct IntegrationTests {
       }
       #expect(time % 1000 != 0, "the time sample \(time) is on a whole second")
       n = after
-      guard case .double(let fraction) = try wire.sample(.double, path: "x", count: &n) else {
+      guard case .double(let fraction) = try wire.sample(.value(.double), path: "x", count: &n)
+      else {
         Issue.record("a Double's sample is no double")
         return
       }
@@ -327,6 +328,52 @@ struct IntegrationTests {
       let helpers = text.components(separatedBy: "@Test")[0]
       #expect(!helpers.contains("#expect(") && !helpers.contains("assertEquals("))
     }
+  }
+
+  /// integration.sh tells a run that passed by the number of tests in each app's test file, the one suite of the
+  /// Swift one and the name of the Kotlin class's report, all of which WireFixture decides.
+  /// With SWIFTRPC_UPDATE exported a gate run would rewrite a stale integration/ and pass.
+  @Test(arguments: ["scripts/gate.sh", "integration.sh"])
+  func theGatesScriptsRunSwiftTestWithTheUpdateVariableUnset(path: String) throws {
+    let script = try String(contentsOf: root.appending(path: path), encoding: .utf8)
+    let runs = script.components(separatedBy: "swift test").dropLast().filter {
+      !($0.split(separator: "\n", omittingEmptySubsequences: false).last ?? "")
+        .trimmingCharacters(in: .whitespaces).hasPrefix("#")
+    }
+    #expect(!runs.isEmpty)
+    for run in runs {
+      #expect(
+        run.hasSuffix("env -u SWIFTRPC_UPDATE "),
+        "\(path) runs swift test after \"…\(run.suffix(40))\": write env -u SWIFTRPC_UPDATE before it"
+      )
+    }
+  }
+
+  @Test func theAppsTestFilesHoldWhatIntegrationShLooksFor() throws {
+    let wire = try fixture()
+    let (swift, kotlin) = (try wire.swiftTest(), try wire.kotlinTest(package: kotlinPackage))
+    let script = try String(contentsOf: root.appending(path: "integration.sh"), encoding: .utf8)
+    let swiftTests = swift.components(separatedBy: "\n    @Test func ").count - 1
+    let kotlinTests = kotlin.components(separatedBy: "\n  @Test\n").count - 1
+    #expect(
+      script.contains("\nwire_tests=\(swiftTests)\n"),
+      "APIWireTests.swift has \(swiftTests) tests: integration.sh's wire_tests is that number")
+    #expect(
+      kotlinTests == swiftTests,
+      "ApiWireTest.kt has \(kotlinTests) tests and APIWireTests.swift \(swiftTests): integration.sh has one wire_tests for both"
+    )
+    #expect(
+      swift.components(separatedBy: "\nstruct ").count - 1 == 1,
+      "APIWireTests.swift has not one suite: integration.sh looks for \"in 1 suite\"")
+    let classes = kotlin.components(separatedBy: "\nclass ").dropFirst().map {
+      String($0.prefix { $0 != " " })
+    }
+    #expect(classes.count == 1, "ApiWireTest.kt has not one class: integration.sh reads one report")
+    let report = "TEST-\(kotlinPackage).\(classes.first ?? "").xml"
+    #expect(
+      script.contains("\nkotlin_report=\(report)\n"),
+      "Gradle names the Kotlin test's report \(report): integration.sh's kotlin_report is that name"
+    )
   }
 
   /// The fixture's text: one value a line, two spaces a level, keys sorted, an empty object and list closed at once.
