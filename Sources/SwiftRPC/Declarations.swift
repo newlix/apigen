@@ -1,4 +1,5 @@
 import SwiftParser
+import SwiftParserDiagnostics
 import SwiftSyntax
 
 /// A struct as its source declares it, before any of it is judged.
@@ -9,14 +10,19 @@ struct Declared {
   var properties: [Property] = []
   /// The cases of its CodingKeys, nil when it declares none: then each property's name is its JSON name.
   var codingKeys: [KeyCase]?
-  /// What its declaration or an extension of it holds that makes its JSON other than its stored properties', each
-  /// the rest of a refusal after the struct's name.
-  var problems: [String] = []
+  /// What its declaration holds that makes its JSON other than its `var` properties'.
+  var problems: [Problem] = []
 }
 
-/// A stored instance property.
+struct Problem {
+  let line: Int
+  let text: String
+}
+
+/// A property a struct declares, whatever it is written with.
 struct Property {
   let name: String
+  let line: Int
   /// Whether the source writes the name between backticks, as a Swift keyword must be.
   let isEscaped: Bool
   /// nil when no type is written after the property's own name (`var count = 0`, the `a` of `var a, b: Int`).
@@ -31,6 +37,9 @@ struct KeyCase {
   let name: String
   /// nil when the case's raw value is not one plain string.
   let jsonName: String?
+  /// The raw value as the source writes it, for a refusal's words.
+  let rawText: String
+  let line: Int
 }
 
 /// A property's type as it is written. Syntax names no declaration, so a name is only a name until the structs of
@@ -57,8 +66,6 @@ indirect enum Written: Equatable {
       identifier.genericArgumentClause == nil
     {
       self = Written(name: identifier.name.text)
-    } else if type.trimmedDescription == "Foundation.Date" {
-      self = .date
     } else {
       self = .other
     }
@@ -90,13 +97,13 @@ struct Extension {
   let line: Int
 }
 
-/// nil when the source does not parse as Swift.
-func scan(_ source: String, file: String) -> Scan? {
+func scan(_ source: String, file: String) throws(Refusal) -> Scan {
   let tree = Parser.parse(source: source)
-  if tree.hasError {
-    return nil
-  }
   let collector = Collector(file: file, tree: tree)
+  if let first = ParseDiagnosticsGenerator.diagnostics(for: tree).first {
+    let place = first.location(converter: collector.lines)
+    throw Refusal("\(file):\(place.line):\(place.column): \(first.message)")
+  }
   collector.walk(tree)
   return collector.found
 }
@@ -113,9 +120,13 @@ private final class Collector: SyntaxVisitor {
   }
 
   override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind {
-    var declared = Declared(name: node.name.text, file: file, line: line(of: node))
+    var declared = Declared(name: node.name.text, file: file, line: line(of: node.structKeyword))
     if node.genericParameterClause != nil {
-      declared.problems.append("is generic; the apps read a struct whose every field has one type")
+      declared.problems.append(
+        Problem(
+          line: declared.line,
+          text: "\(declared.name) is generic; the apps read a struct whose every field has one type"
+        ))
     }
     for member in node.memberBlock.members {
       read(member.decl, into: &declared)
@@ -136,9 +147,13 @@ private final class Collector: SyntaxVisitor {
     node.startLocation(converter: lines).line
   }
 
-  /// A schema struct holds stored properties, a CodingKeys enum and nested structs; any other member is a problem,
+  /// A schema struct holds `var` properties, a CodingKeys enum and nested structs; any other member is a problem,
   /// as nothing compiles the schema and the generated type would not have it.
   private func read(_ member: DeclSyntax, into declared: inout Declared) {
+    let name = declared.name
+    func problem(_ text: String) {
+      declared.problems.append(Problem(line: line(of: member), text: text))
+    }
     if let variable = member.as(VariableDeclSyntax.self) {
       read(variable, into: &declared)
     } else if let keys = member.as(EnumDeclSyntax.self), keys.name.text == "CodingKeys" {
@@ -146,14 +161,14 @@ private final class Collector: SyntaxVisitor {
         $0.type.trimmedDescription == "String"
       }
       if isOfStrings != true {
-        declared.problems.append(
-          "'s CodingKeys is not an enum of String raw values; write enum CodingKeys: String, CodingKey"
+        problem(
+          "\(name)'s CodingKeys is not an enum of String raw values; write enum CodingKeys: String, CodingKey"
         )
       }
       declared.codingKeys = cases(of: keys)
     } else if let alias = member.as(TypeAliasDeclSyntax.self), alias.name.text == "CodingKeys" {
-      declared.problems.append(
-        "names its CodingKeys by a typealias; declare enum CodingKeys: String, CodingKey in the struct"
+      problem(
+        "\(name) names its CodingKeys by a typealias; declare enum CodingKeys: String, CodingKey in the struct"
       )
     } else if !member.is(StructDeclSyntax.self) {
       let what: String =
@@ -166,46 +181,58 @@ private final class Collector: SyntaxVisitor {
         } else {
           "the member `\(member.trimmedDescription.prefix { $0 != "{" && $0 != "\n" }.trimmingCharacters(in: .whitespaces))`"
         }
-      declared.problems.append("has \(what); \(holds)")
+      problem("\(name) has \(what); \(holds)")
     }
   }
 
   private let holds =
-    "a schema struct holds stored properties, a CodingKeys enum and nested structs, nothing else"
+    "a schema struct holds fields (var name: Type), a CodingKeys enum and nested structs, nothing else"
 
   private func read(_ variable: VariableDeclSyntax, into declared: inout Declared) {
     let attributes = variable.attributes.map(\.trimmedDescription)
+    let modifiers = variable.modifiers.map(\.trimmedDescription)
     for binding in variable.bindings {
+      let line = line(of: binding)
       let written = binding.pattern.trimmedDescription
       let name = written.filter { $0 != "`" }
-      if variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) }) {
-        declared.problems.append("has the static property \(name); \(holds)")
-      } else if isComputed(binding.accessorBlock) {
-        declared.problems.append("has the computed property \(name); \(holds)")
-      } else if variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.lazy) }) {
-        declared.problems.append("has the lazy property \(name); \(holds)")
+      let field = "\(declared.name).\(name)"
+      var problem: String?
+      if modifiers.contains("static") {
+        problem = "\(declared.name) has the static property \(name); \(holds)"
+      } else if let accessors = binding.accessorBlock?.accessors {
+        problem =
+          isObservers(accessors)
+          ? "\(field) has an observer, which the generated type would not have; write var \(name): Type alone"
+          : "\(declared.name) has the computed property \(name); \(holds)"
+      } else if let modifier = modifiers.first {
+        problem =
+          "\(field) is written with \(modifier); a field is written var \(name): Type, and the generated type makes it public"
+      } else if variable.bindingSpecifier.tokenKind != .keyword(.var) {
+        problem =
+          "\(field) is written with \(variable.bindingSpecifier.text); a field is written var \(name): Type"
       } else if binding.initializer != nil {
-        declared.problems.append(
-          "gives \(name) an initial value; a missing key reads as the type's zero value, so the schema writes none"
-        )
+        problem =
+          "\(field) has an initial value; a missing key reads as the type's zero value, so the schema writes none"
+      }
+      if let problem {
+        declared.problems.append(Problem(line: line, text: problem))
       }
       let type = binding.typeAnnotation?.type
       declared.properties.append(
         Property(
-          name: name, isEscaped: written.hasPrefix("`"), type: type.map(Written.init),
+          name: name, line: line, isEscaped: written.hasPrefix("`"), type: type.map(Written.init),
           typeText: type?.trimmedDescription ?? "", attributes: attributes))
     }
   }
 
-  /// A getter makes a property computed; willSet and didSet alone leave it stored.
-  private func isComputed(_ block: AccessorBlockSyntax?) -> Bool {
-    switch block?.accessors {
-    case nil: false
-    case .getter: true
+  /// willSet and didSet alone leave a property stored; a getter makes it computed.
+  private func isObservers(_ accessors: AccessorBlockSyntax.Accessors) -> Bool {
+    switch accessors {
+    case .getter: false
     case .accessors(let accessors):
-      accessors.contains {
-        $0.accessorSpecifier.tokenKind != .keyword(.willSet)
-          && $0.accessorSpecifier.tokenKind != .keyword(.didSet)
+      accessors.allSatisfy {
+        $0.accessorSpecifier.tokenKind == .keyword(.willSet)
+          || $0.accessorSpecifier.tokenKind == .keyword(.didSet)
       }
     }
   }
@@ -217,9 +244,12 @@ private final class Collector: SyntaxVisitor {
       for element in declaration.elements {
         let name = element.name.text.filter { $0 != "`" }
         if let raw = element.rawValue?.value {
-          cases.append(KeyCase(name: name, jsonName: plainString(raw)))
+          cases.append(
+            KeyCase(
+              name: name, jsonName: plainString(raw), rawText: raw.trimmedDescription,
+              line: line(of: element)))
         } else {
-          cases.append(KeyCase(name: name, jsonName: name))
+          cases.append(KeyCase(name: name, jsonName: name, rawText: "", line: line(of: element)))
         }
       }
     }

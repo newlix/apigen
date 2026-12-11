@@ -3,13 +3,15 @@
 # swift test) here, where the servers' Linux runs it, and on the Mac given, where the apps' Foundation does; Kotlin
 # (integration/kotlin, ./gradlew test) here. Each prints "ran and passed", "FAILED" or "NOT RUN"; the exit is non-zero
 # unless every one ran and passed. Before them it runs the module's test that the projects hold what the module writes
-# now. It is run from Linux: on a Mac the Linux run is NOT RUN.
+# now.
 #
-#   ./integration.sh [MAC]    MAC: the ssh host of a Mac that runs Swift
+#   ./integration.sh MAC    MAC: the ssh host of a Mac that runs Swift
 set -uo pipefail
 
+[ $# -eq 1 ] || { echo "usage: ./integration.sh <ssh host of a Mac that runs Swift>" >&2; exit 2; }
+[ "$(uname)" = Linux ] || { echo "./integration.sh runs from Linux, where it tests the servers' Swift; this is $(uname)" >&2; exit 2; }
 root=$(cd "$(dirname "$0")" && pwd)
-mac=${1:-}
+mac=$1
 failed=0
 
 result() { # language, what happened (passed, failed, not-run), what ran
@@ -61,17 +63,13 @@ if command -v swift >/dev/null; then
   fi
   rm -rf "$dir"
 fi
-swift_result "swift ($(uname))" "$out" "no swift here"
-if [ "$(uname)" != Darwin ]; then
-  : >"$out"
-  if [ -n "$mac" ] && dir=$(ssh "$mac" 'command -v swift >/dev/null && mktemp -d'); then
-    copy swift | ssh "$mac" "tar -C '$dir' -xf - && cd '$dir/integration/swift' && swift test" >"$out" 2>&1
-    ssh "$mac" "rm -rf '$dir'"
-  fi
-  swift_result "swift (Darwin)" "$out" "no Mac given that has swift (./integration.sh <ssh host>)"
-else
-  result "swift (Linux)" not-run "this is a Mac; run ./integration.sh <this Mac's ssh host> from Linux"
+swift_result "swift (Linux)" "$out" "no swift here"
+: >"$out"
+if dir=$(ssh "$mac" 'command -v swift >/dev/null && mktemp -d'); then
+  copy swift | ssh "$mac" "tar -C '$dir' -xf - && cd '$dir/integration/swift' && swift test" >"$out" 2>&1
+  ssh "$mac" "rm -rf '$dir'"
 fi
+swift_result "swift (Darwin)" "$out" "$mac is not reached by ssh or has no swift"
 rm -f "$out"
 
 if command -v java >/dev/null; then

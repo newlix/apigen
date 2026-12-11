@@ -7,48 +7,62 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent()
   .deletingLastPathComponent()
 
-private let schemaDir = "Tests/SwiftRPCTests/Fixtures/"
+private let schemaFolder = "Tests/SwiftRPCTests/Fixtures/"
 private let kotlinPackage = "app.api"
 
 /// The module's own schema for the Kotlin project, every method a POST.
 private func integrationKotlin() -> Config {
   Config(
     methods: [
-      Method(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput"),
-      Method(name: "ListShelves", input: "ListShelvesInput", output: "ListShelvesOutput"),
+      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput"),
+      .post(name: "ListShelves", input: "ListShelvesInput", output: "ListShelvesOutput"),
     ],
-    types: ["Extra", "ErrorBody"], pathPrefix: "/v1/", schemaDir: schemaDir,
+    otherTypes: ["Extra", "ErrorBody"], pathPrefix: "v1/", schemaFolder: schemaFolder,
     swiftFile: "integration/swift/Sources/App/API.generated.swift",
     kotlin: Kotlin(
       file: "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt", package: kotlinPackage))
 }
 
-/// The same for the Swift project, with a Get method, which Kotlin has none of.
+/// The same for the Swift project, with a get method, which Kotlin has none of.
 private func integrationSwift() -> Config {
   var config = integrationKotlin()
-  config.methods[1].isGet = true
+  config.methods[1] = .get(name: "ListShelves", output: "ListShelvesOutput")
+  // the fixture samples every type of the Kotlin project, and a get names no input
+  config.otherTypes.append("ListShelvesInput")
   config.kotlin = nil
   return config
 }
 
+extension Method {
+  fileprivate var typeNames: [String] {
+    switch self {
+    case .post(_, let input, let output): [input, output]
+    case .get(_, let output): [output]
+    }
+  }
+}
+
 private func schema() throws -> [(file: String, text: String)] {
-  let file = schemaDir + "Wire.swift"
+  let file = schemaFolder + "Wire.swift"
   return [(file, try String(contentsOf: root.appending(path: file), encoding: .utf8))]
 }
 
 private func structures(roots: [String], with probe: String? = nil) throws -> [Structure] {
   var sources = try schema()
   if let probe {
-    sources.append((schemaDir + "Probe.swift", probe))
+    sources.append((schemaFolder + "Probe.swift", probe))
   }
-  return try structures(roots: roots, sources: sources, schemaDir: schemaDir)
+  return try structures(
+    named: roots.map { NamedType(name: $0, namedBy: "a probe") }, sources: sources,
+    schemaFolder: schemaFolder)
 }
 
 private func fixture() throws -> WireFixture {
   let config = integrationKotlin()
   return WireFixture(
     structures: try structures(
-      roots: config.methods.flatMap { [$0.input, $0.output] } + config.types))
+      roots: config.methods.flatMap(\.typeNames) + config.otherTypes
+    ))
 }
 
 /// A value two fields share, or an empty list, in one sample. A number is told by its text, as a lossy reader would
@@ -226,7 +240,8 @@ struct IntegrationTests {
         "Extra", "Extra?", "[Extra]", "Extra??", "[Extra]?", "[Extra?]", "[[Extra]]",
       ])
     let config = integrationKotlin()
-    let fromMethods = try structures(roots: config.methods.flatMap { [$0.input, $0.output] })
+    let fromMethods = try structures(
+      roots: config.methods.flatMap(\.typeNames))
     let names = Set(wire.structures.map(\.name))
     let isNestedTwoDeep = wire.structures.contains { outer in
       outer.fields.contains { field in
@@ -241,8 +256,10 @@ struct IntegrationTests {
       wire.structures.flatMap(\.fields).contains { $0.jsonName != $0.name },
       "no integration type gives a field another JSON name")
     #expect(fromMethods.count < names.count, "no integration type is a root outside the methods")
-    let hasGet = integrationSwift().methods.contains { $0.isGet }
-    #expect(hasGet, "no integration method is a Get")
+    let hasGet = integrationSwift().methods.contains {
+      if case .get = $0 { true } else { false }
+    }
+    #expect(hasGet, "no integration method is a get")
   }
 
   /// The apps' tests decide these, and a change of the machinery that drops one fails here.

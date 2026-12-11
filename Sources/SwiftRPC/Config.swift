@@ -3,13 +3,14 @@ public struct Config: Sendable {
   /// The calls an app makes, each with a client function, in the order the files list them. A method the apps never
   /// call is left out, with its types.
   public var methods: [Method]
-  /// The names of the types the apps decode or encode besides the methods' inputs and outputs (a refusal's body).
-  public var types: [String]
-  /// Every method's path relative to the server's base URL ("v1/"); a leading slash is dropped.
+  /// The names of the types the apps decode or encode besides the methods' inputs and outputs (an error response's
+  /// body).
+  public var otherTypes: [String]
+  /// Every method's path relative to the server's base URL: "" or folders each ending in a slash ("v1/").
   public var pathPrefix: String
   /// The schema's folder: Swift files, read with its subfolders, whose structs declare the API's types
   /// (`struct Note { var id: String }`). Each generated file's header names it ("Schema/").
-  public var schemaDir: String
+  public var schemaFolder: String
   /// The Swift file, which the server and the Swift apps compile: the types under `enum API`, and the client
   /// functions, an extension of `protocol APITransport` ("Sources/API/API.generated.swift").
   public var swiftFile: String
@@ -17,13 +18,13 @@ public struct Config: Sendable {
   public var kotlin: Kotlin?
 
   public init(
-    methods: [Method], types: [String], pathPrefix: String, schemaDir: String, swiftFile: String,
-    kotlin: Kotlin?
+    methods: [Method], otherTypes: [String], pathPrefix: String, schemaFolder: String,
+    swiftFile: String, kotlin: Kotlin?
   ) {
     self.methods = methods
-    self.types = types
+    self.otherTypes = otherTypes
     self.pathPrefix = pathPrefix
-    self.schemaDir = schemaDir
+    self.schemaFolder = schemaFolder
     self.swiftFile = swiftFile
     self.kotlin = kotlin
   }
@@ -40,21 +41,24 @@ public struct Kotlin: Sendable {
   }
 }
 
-/// One call: POST pathPrefix + name with the input as JSON, answered with the output. The input and the output are
-/// the names of structs of the schema.
-public struct Method: Sendable {
-  public var name: String
-  public var input: String
-  public var output: String
-  /// Sent as GET pathPrefix + name with no body (a response a cache in front of the server can answer): the input has
-  /// no fields, and the client function takes none. Swift only: no Android app has called one.
-  public var isGet: Bool
+/// One call. The input and the output are the names of structs of the schema.
+public enum Method: Sendable {
+  /// POST pathPrefix + name with the input as JSON, answered with the output.
+  case post(name: String, input: String, output: String)
+  /// GET pathPrefix + name with no body (a response a cache in front of the server can answer). Swift only: no
+  /// Android app has called one.
+  case get(name: String, output: String)
 
-  public init(name: String, input: String, output: String, isGet: Bool = false) {
-    self.name = name
-    self.input = input
-    self.output = output
-    self.isGet = isGet
+  var name: String {
+    switch self {
+    case .post(let name, _, _), .get(let name, _): name
+    }
+  }
+
+  var output: String {
+    switch self {
+    case .post(_, _, let output), .get(_, let output): output
+    }
   }
 }
 
@@ -64,5 +68,10 @@ public struct Refusal: Error, Equatable, CustomStringConvertible {
 
   init(_ what: String) {
     description = "swift-rpc: " + what
+  }
+
+  /// A refusal of something the schema declares, opened by its place as a compiler writes one.
+  init(file: String, line: Int, _ what: String) {
+    self.init("\(file):\(line): \(what)")
   }
 }

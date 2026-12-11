@@ -44,7 +44,7 @@ struct APIWireTests {
     }
 
     /// A key the server dropped or never sent, a null, and a key this
-    /// build does not know: each still decodes, as the defaults.
+    /// build does not know: each still decodes, as its zero values.
     @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {
         for json in ["{}", #"{"id":null,"body":null,"pinned":null,"tags":null,"length":null,"revision":null,"limit":null,"edits":null,"title":null,"locked":null,"flags":null,"words":null,"views":null,"marks":null,"due":null}"#, Self.unknownKey] {
             try #expect(Set([decoded(API.Note.self, json)]) == [API.Note()], "Note from \(json)")

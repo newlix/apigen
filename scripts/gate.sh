@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# The gate: swift-format, the build with every warning an error, and the tests, each its own step; a failing step
-# prints its output and the gate stops there. It prints "gate: ok". The apps' wire tests are ./integration.sh.
+# The gate: swift-format, the build with every warning an error, the tests, and the apps' wire tests
+# (./integration.sh), each its own step; a failing step prints its output and the gate stops there. It prints
+# "gate: ok".
+#
+#   scripts/gate.sh MAC    MAC: the ssh host of a Mac that runs Swift
 set -Eeuo pipefail
+[ $# -eq 1 ] || { echo "usage: scripts/gate.sh <ssh host of a Mac that runs Swift>" >&2; exit 2; }
+mac=$1
 cd "$(dirname "$0")/.."
 PATH=$HOME/.local/share/swiftly/bin:$PATH
 logs=$(mktemp -d)
@@ -24,7 +29,8 @@ tests() {
   grep -Eq 'Test run with [1-9][0-9]* tests? in .* passed' "$logs/$step.log" || { echo "no test ran"; return 1; }
 }
 
-run format scripts/swift-format.sh lint Package.swift Sources Tests
+run format scripts/swift-format.sh lint
 run build swift build --build-tests
 run test tests
+run apps ./integration.sh "$mac"
 echo "gate: ok"

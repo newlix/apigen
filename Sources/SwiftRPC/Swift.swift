@@ -41,7 +41,7 @@ func swift(_ config: Config, structures: [Structure]) -> String {
 
     import Foundation
 
-    /// The wire types of \(config.schemaDir). An app type that needs another shape
+    /// The wire types of \(config.schemaFolder). An app type that needs another shape
     /// converts from these.
     public enum API {
 
@@ -72,8 +72,8 @@ func swift(_ config: Config, structures: [Structure]) -> String {
     out += "        }\n    }\n\n"
   }
   out += """
-        /// Every method's path, relative to the server's base URL.
-        public static let path = "\(path(config))"
+        /// What every method's path starts with, relative to the server's base URL.
+        public static let pathPrefix = "\(config.pathPrefix)"
     }
 
 
@@ -91,7 +91,7 @@ func swift(_ config: Config, structures: [Structure]) -> String {
 /// The struct's init(from:), and for a struct with a time its encode(to:), in an extension outside `enum API`.
 private func coding(of structure: Structure) -> String {
   var out = "extension API.\(structure.name) {\n"
-  out += "    /// A missing or null key reads as the field's default.\n"
+  out += "    /// A missing or null key reads as the field's zero value.\n"
   out += "    public init(from decoder: Decoder) throws {\n"
   out += "        let c = try decoder.container(keyedBy: CodingKeys.self)\n        try self.init(\n"
   for (index, field) in structure.fields.enumerated() {
@@ -165,41 +165,33 @@ private func swiftName(_ name: String) -> String {
 
 /// The protocol the app's client conforms to, and one client function per method.
 private func transport(_ config: Config) -> String {
-  var out: String
-  if config.methods.contains(where: \.isGet) {
-    out = """
-      /// Sends one call: POST path + method with the input as JSON, or GET
-      /// path + method with no body. A refusal throws; the conforming client
-      /// decides the error type.
-      public protocol APITransport: Sendable {
-          func call<Input: Encodable & Sendable, Output: Decodable & Sendable>(_ method: String, _ input: Input) async throws -> Output
-          func get<Output: Decodable & Sendable>(_ method: String) async throws -> Output
-      }
-
-      """
-  } else {
-    out = """
-      /// Sends one call: POST path + method with the input as JSON. A refusal
-      /// throws; the conforming client decides the error type.
-      public protocol APITransport: Sendable {
-          func call<Input: Encodable & Sendable, Output: Decodable & Sendable>(_ method: String, _ input: Input) async throws -> Output
-      }
-
-      """
+  let hasGet = config.methods.contains {
+    if case .get = $0 { true } else { false }
   }
+  var out = """
+    /// Sends one call: POST API.pathPrefix + method with the input as JSON\(hasGet ? ", or GET\n/// API.pathPrefix + method with no body" : ""). An error response
+    /// throws; the conforming client decides the error type.
+    public protocol APITransport: Sendable {
+        func post<Input: Encodable & Sendable, Output: Decodable & Sendable>(_ method: String, _ input: Input) async throws -> Output
+
+    """
+  if hasGet {
+    out += "    func get<Output: Decodable & Sendable>(_ method: String) async throws -> Output\n"
+  }
+  out += "}\n"
   out += "\nextension APITransport {\n"
   for (index, method) in config.methods.enumerated() {
     if index > 0 {
       out += "\n"
     }
     let function = swiftName(lowerFirst(method.name))
-    if method.isGet {
-      out += "    public func \(function)() async throws -> API.\(method.output) {\n"
-      out += "        try await get(\"\(method.name)\")\n    }\n"
-    } else {
-      out +=
-        "    public func \(function)(_ input: API.\(method.input)) async throws -> API.\(method.output) {\n"
-      out += "        try await call(\"\(method.name)\", input)\n    }\n"
+    switch method {
+    case .get(let name, let output):
+      out += "    public func \(function)() async throws -> API.\(output) {\n"
+      out += "        try await get(\"\(name)\")\n    }\n"
+    case .post(let name, let input, let output):
+      out += "    public func \(function)(_ input: API.\(input)) async throws -> API.\(output) {\n"
+      out += "        try await post(\"\(name)\", input)\n    }\n"
     }
   }
   return out + "}\n"

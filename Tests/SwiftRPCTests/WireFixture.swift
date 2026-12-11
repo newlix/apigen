@@ -127,7 +127,7 @@ struct WireFixture {
       "no type of the fixture's schema has a field of \(wanted), which an app's test builds")
   }
 
-  /// The struct with every key null, which each app reads as its defaults.
+  /// The struct with every key null, which each app reads as its zero values.
   private func nullObject(_ structure: Structure) -> String {
     "{" + structure.fields.map { "\"\($0.jsonName)\":null" }.joined(separator: ",") + "}"
   }
@@ -199,7 +199,7 @@ struct WireFixture {
     out += """
 
           /// A key the server dropped or never sent, a null, and a key this
-          /// build does not know: each still decodes, as the defaults.
+          /// build does not know: each still decodes, as its zero values.
           @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {
 
       """
