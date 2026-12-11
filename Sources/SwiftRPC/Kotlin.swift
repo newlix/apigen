@@ -1,11 +1,17 @@
+func kotlinType(_ type: FieldType) -> String {
+  switch type {
+  // in full, whatever the API names a type of its own
+  case .time: "kotlin.time.Instant?"
+  case .value(let value): kotlinType(value)
+  }
+}
+
 func kotlinType(_ type: Wire) -> String {
   switch type {
   case .string: "String"
   case .bool: "Boolean"
   case .int, .int64: "Long"
   case .double: "Double"
-  // in full, whatever the API names a type of its own
-  case .time: "kotlin.time.Instant?"
   case .list(let inner): "List<" + kotlinType(inner) + ">"
   // Kotlin has one null: a second ? is a warning its compiler gives
   case .optional(.optional(let inner)): kotlinType(.optional(inner))
@@ -16,15 +22,15 @@ func kotlinType(_ type: Wire) -> String {
 
 /// What a missing or null key reads as: a field the server dropped keeps its zero value in an installed app. A
 /// struct with no fields is a Kotlin object, named with no call.
-func kotlinDefault(_ type: Wire, emptyStructures: Set<String>) -> String {
+func kotlinDefault(_ type: FieldType, emptyStructures: Set<String>) -> String {
   switch type {
-  case .string: "\"\""
-  case .bool: "false"
-  case .int, .int64: "0L"
-  case .double: "0.0"
-  case .list: "emptyList()"
-  case .optional, .time: "null"
-  case .structure(let name): emptyStructures.contains(name) ? name : name + "()"
+  case .value(.string): "\"\""
+  case .value(.bool): "false"
+  case .value(.int), .value(.int64): "0L"
+  case .value(.double): "0.0"
+  case .value(.list): "emptyList()"
+  case .value(.optional), .time: "null"
+  case .value(.structure(let name)): emptyStructures.contains(name) ? name : name + "()"
   }
 }
 

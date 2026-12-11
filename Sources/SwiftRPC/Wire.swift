@@ -1,13 +1,35 @@
 /// What a field's type is to the apps. The generator switches on it and names each case, so the compiler asks about
 /// a case added later.
+enum FieldType: Equatable {
+  /// A `Date?`: the milliseconds since 1970 on the wire; no time is null or no key. A time is a whole field's type:
+  /// a list of times or an optional one cannot be built.
+  case time
+  case value(Wire)
+
+  /// The struct the type holds through optionals alone, which Swift stores inside the holder.
+  var structureOutsideLists: String? {
+    switch self {
+    case .time: nil
+    case .value(let value): value.structureOutsideLists
+    }
+  }
+
+  /// The struct a field holds under its lists and optionals, if it holds one.
+  var structure: String? {
+    switch self {
+    case .time: nil
+    case .value(let value): value.structure
+    }
+  }
+}
+
+/// A field's type that is no time, and each type inside its lists and optionals.
 indirect enum Wire: Equatable {
   case string
   case bool
   case int
   case int64
   case double
-  /// A `Date?`: the milliseconds since 1970 on the wire; no time is null or no key.
-  case time
   case structure(String)
   case list(Wire)
   case optional(Wire)
@@ -17,16 +39,16 @@ indirect enum Wire: Equatable {
     switch self {
     case .structure(let name): name
     case .optional(let inner): inner.structureOutsideLists
-    case .string, .bool, .int, .int64, .double, .time, .list: nil
+    case .string, .bool, .int, .int64, .double, .list: nil
     }
   }
 
-  /// The struct a field holds under its lists and optionals, if it holds one.
+  /// The struct the type holds under its lists and optionals, if it holds one.
   var structure: String? {
     switch self {
     case .structure(let name): name
     case .list(let inner), .optional(let inner): inner.structure
-    case .string, .bool, .int, .int64, .double, .time: nil
+    case .string, .bool, .int, .int64, .double: nil
     }
   }
 }
@@ -37,7 +59,7 @@ struct Field: Equatable {
   /// Whether the schema writes the name between backticks, as Swift must for a keyword.
   let isEscaped: Bool
   let jsonName: String
-  let type: Wire
+  let type: FieldType
 }
 
 struct Structure: Equatable {
@@ -184,7 +206,7 @@ private struct Walk {
           "\(name).CodingKeys is a property; the generated type's CodingKeys has that name, so give it another",
           file: file, line: property.line)
       }
-      let type = try wire(of: property, in: declaration)
+      let type = try fieldType(of: property, in: declaration)
       if let inner = type.structure, let held = try self.declaration(named: inner) {
         try visit(held)
       }
@@ -238,8 +260,8 @@ private struct Walk {
     return jsonName
   }
 
-  private func wire(of property: Property, in declaration: StructDeclaration) throws(Refusal)
-    -> Wire
+  private func fieldType(of property: Property, in declaration: StructDeclaration) throws(Refusal)
+    -> FieldType
   {
     let field = "\(declaration.name).\(property.name)"
     if let attribute = property.attributes.first {
@@ -255,11 +277,12 @@ private struct Walk {
     if written == .optional(.date) {
       return .time
     }
-    return try wire(
-      written,
-      at: Place(
-        file: declaration.file, line: property.line, field: field, typeText: property.typeText,
-        isTop: true, isInList: false))
+    return .value(
+      try wire(
+        written,
+        at: Place(
+          file: declaration.file, line: property.line, field: field, typeText: property.typeText,
+          isTop: true, isInList: false)))
   }
 
   /// Where in a field's type a conversion stands, for a refusal's words.

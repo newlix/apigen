@@ -6,8 +6,17 @@ private func escapedName(_ field: Field) -> String {
   field.isEscaped ? "`\(field.name)`" : field.name
 }
 
-/// A field's type inside `enum API`; with the prefix "API." where code outside it names the type (the init(from:)
-/// extensions): every struct, at any depth, is API.X there.
+/// A field's type inside `enum API`.
+func swiftType(_ type: FieldType) -> String {
+  switch type {
+  // Foundation's, whatever the API names a type of its own
+  case .time: "Foundation.Date?"
+  case .value(let value): swiftType(value)
+  }
+}
+
+/// A type that is no time inside `enum API`; with the prefix "API." where code outside it names the type (the
+/// init(from:) extensions): every struct, at any depth, is API.X there.
 func swiftType(_ type: Wire, structPrefix: String = "") -> String {
   switch type {
   case .string: "String"
@@ -15,8 +24,6 @@ func swiftType(_ type: Wire, structPrefix: String = "") -> String {
   case .int: "Int"
   case .int64: "Int64"
   case .double: "Double"
-  // Foundation's, whatever the API names a type of its own
-  case .time: "Foundation.Date?"
   case .list(let inner): "[" + swiftType(inner, structPrefix: structPrefix) + "]"
   case .optional(let inner): swiftType(inner, structPrefix: structPrefix) + "?"
   case .structure(let name): structPrefix + name
@@ -24,14 +31,14 @@ func swiftType(_ type: Wire, structPrefix: String = "") -> String {
 }
 
 /// What a missing or null key reads as: a field the server dropped keeps its zero value in an installed app.
-func swiftDefault(_ type: Wire) -> String {
+func swiftDefault(_ type: FieldType) -> String {
   switch type {
-  case .string: "\"\""
-  case .bool: "false"
-  case .int, .int64, .double: "0"
-  case .list: "[]"
-  case .optional, .time: "nil"
-  case .structure: ".init()"
+  case .value(.string): "\"\""
+  case .value(.bool): "false"
+  case .value(.int), .value(.int64), .value(.double): "0"
+  case .value(.list): "[]"
+  case .value(.optional), .time: "nil"
+  case .value(.structure): ".init()"
   }
 }
 
@@ -103,11 +110,14 @@ private func coding(of structure: Structure) -> String {
     switch field.type {
     case .time:
       out += "c.time(forKey: \(key))"
-    case .optional(let inner):
-      out += "c.decodeIfPresent(\(swiftType(inner, structPrefix: "API.")).self, forKey: \(key))"
-    case .string, .bool, .int, .int64, .double, .structure, .list:
-      let type = swiftType(field.type, structPrefix: "API.")
-      out += "c.decodeIfPresent(\(type).self, forKey: \(key)) ?? \(swiftDefault(field.type))"
+    case .value(let value):
+      switch value {
+      case .optional(let inner):
+        out += "c.decodeIfPresent(\(swiftType(inner, structPrefix: "API.")).self, forKey: \(key))"
+      case .string, .bool, .int, .int64, .double, .structure, .list:
+        let type = swiftType(value, structPrefix: "API.")
+        out += "c.decodeIfPresent(\(type).self, forKey: \(key)) ?? \(swiftDefault(field.type))"
+      }
     }
     out += comma + "\n"
   }
@@ -122,9 +132,10 @@ private func coding(of structure: Structure) -> String {
       switch field.type {
       // self.: a field may be named c or encoder
       case .time: out += "        try c.encode(time: self.\(escapedName(field)), forKey: \(key))\n"
-      case .optional:
+      case .value(.optional):
         out += "        try c.encodeIfPresent(self.\(escapedName(field)), forKey: \(key))\n"
-      case .string, .bool, .int, .int64, .double, .structure, .list:
+      case .value(.string), .value(.bool), .value(.int), .value(.int64), .value(.double),
+        .value(.structure), .value(.list):
         out += "        try c.encode(self.\(escapedName(field)), forKey: \(key))\n"
       }
     }

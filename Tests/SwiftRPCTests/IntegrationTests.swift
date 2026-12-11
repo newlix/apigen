@@ -91,9 +91,13 @@ private func faults(of value: JSON, path: String, seen: inout [String: String]) 
 /// The shape a fixture must hold for a field type: its wrappers and leaf, a struct with no fields apart (Kotlin's
 /// data object), and past one wrapper its wrappers alone, since the generators decide by a field's outermost wrapper
 /// and recurse below it.
-private func shape(of type: Wire, empty: Set<String>) throws -> String {
+private func shape(of type: FieldType, empty: Set<String>) throws -> String {
   var wrappers: [String] = []
-  var leaf = type
+  var leaf: Wire
+  switch type {
+  case .time: return "time"
+  case .value(let value): leaf = value
+  }
   while true {
     if case .optional(let inner) = leaf {
       wrappers.append("?")
@@ -116,7 +120,6 @@ private func shape(of type: Wire, empty: Set<String>) throws -> String {
     case .int: "int"
     case .int64: "int64"
     case .double: "double"
-    case .time: "time"
     case .structure(let name): empty.contains(name) ? "empty struct" : "struct"
     case .list, .optional: nil
     }

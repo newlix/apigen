@@ -73,7 +73,17 @@ struct WireFixture {
     (1_796_977_049 + Int64(n) * 7919) * 1000 + 1 + Int64(n % 999)
   }
 
-  /// A value of the type that no other field of the sample has, so a field read under another's name shows.
+  /// A value of the field's type that no other field of the sample has, so a field read under another's name shows.
+  func sample(_ type: FieldType, path: String, count n: inout Int) throws -> JSON {
+    switch type {
+    case .time:
+      n += 1
+      return .integer(Self.sampleTime(n))
+    case .value(let value): return try sample(value, path: path, count: &n)
+    }
+  }
+
+  /// A value of the type, by the count it adds one to.
   func sample(_ type: Wire, path: String, count n: inout Int) throws -> JSON {
     n += 1
     switch type {
@@ -83,7 +93,6 @@ struct WireFixture {
     case .int, .int64: return .integer(1 << 53 + 1 + 2 * Int64(n))
     // a third past an integer: a reader that takes it as a Float writes it back in fewer digits
     case .double: return .double(Double(n) + 1.0 / 3)
-    case .time: return .integer(Self.sampleTime(n))
     case .list(let inner): return .list([try sample(inner, path: path + "[0]", count: &n)])
     case .optional(let inner): return try sample(inner, path: path, count: &n)
     case .structure(let name):
@@ -119,7 +128,7 @@ struct WireFixture {
 
   /// The first field of the wanted type, with its struct: an app's test builds that struct with that field as the
   /// one argument.
-  private func field(_ wanted: Wire) throws -> (structure: Structure, field: Field) {
+  private func field(_ wanted: FieldType) throws -> (structure: Structure, field: Field) {
     let found = structures.lazy.compactMap { structure in
       structure.fields.first { $0.type == wanted }.map { (structure: structure, field: $0) }
     }.first
@@ -211,7 +220,7 @@ struct WireFixture {
         "            try #expect(Set([decoded(API.\(name).self, json)]) == [API.\(name)()], \"\(name) from \\(json)\")\n"
       out += "        }\n"
     }
-    let (keyed, int) = try field(.int)
+    let (keyed, int) = try field(.value(.int))
     out += #"""
           }
 
@@ -313,13 +322,13 @@ struct WireFixture {
       """
     for structure in structures {
       let name = structure.name
-      let initial = kotlinDefault(.structure(name), emptyStructures: empty)
+      let initial = kotlinDefault(.value(.structure(name)), emptyStructures: empty)
       out +=
         "    for (json in listOf(\"{}\", \(Self.quoted(nullObject(structure))), unknownKey)) {\n"
       out +=
         "      assertEquals(\"\(name) from $json\", \(initial), decoded(\(name).serializer(), json))\n    }\n"
     }
-    let (keyed, int) = try field(.int)
+    let (keyed, int) = try field(.value(.int))
     out += #"""
         }
 
