@@ -1,8 +1,33 @@
 import Foundation
 
+/// A Config that `checked` took. The schema's reader and the two writers take this and never a Config, so no
+/// schema is read and nothing is written for a Config that is refused.
+struct CheckedConfig {
+  let methods: [Method]
+  let otherTypes: [String]
+  let pathPrefix: String
+  let schemaFolder: String
+  let swiftFile: String
+  let kotlin: KotlinTarget?
+}
+
+/// The Kotlin file with its methods, every one a post: a get has no Kotlin client.
+struct KotlinTarget {
+  let file: String
+  let package: String
+  let posts: [Post]
+}
+
+struct Post {
+  let name: String
+  let input: String
+  let output: String
+}
+
 /// The generated files by their paths, from the schema's sources given by their paths.
-func generate(_ config: Config, sources: [String: String]) throws(Refusal) -> [String: String] {
-  try check(config)
+func generated(_ config: CheckedConfig, sources: [String: String]) throws(Refusal) -> [String:
+  String]
+{
   var named: [NamedType] = []
   for method in config.methods {
     switch method {
@@ -16,15 +41,19 @@ func generate(_ config: Config, sources: [String: String]) throws(Refusal) -> [S
   named += config.otherTypes.map { NamedType(name: $0, namedBy: "a name in otherTypes") }
   let files = sources.sorted { $0.key < $1.key }.map { (file: $0.key, text: $0.value) }
   let found = try structures(named: named, sources: files, schemaFolder: config.schemaFolder)
-  var written = [config.swiftFile: swiftText(config, structures: found)]
+  var written = [
+    config.swiftFile: swiftText(
+      methods: config.methods, pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder,
+      structures: found)
+  ]
   if let kotlin = config.kotlin {
-    written[kotlin.file] = kotlinText(config, package: kotlin.package, structures: found)
+    written[kotlin.file] = kotlinText(
+      kotlin, pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder, structures: found)
   }
   return written
 }
 
-/// Refuses a Config no schema could be generated from, before any schema is read.
-private func check(_ config: Config) throws(Refusal) {
+func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
   var required = [("schemaFolder", config.schemaFolder), ("swiftFile", config.swiftFile)]
   if let kotlin = config.kotlin {
     required += [("kotlin.file", kotlin.file), ("kotlin.package", kotlin.package)]
@@ -75,6 +104,7 @@ private func check(_ config: Config) throws(Refusal) {
     )
   }
   var functions: [String: String] = [:]
+  var posts: [Post] = []
   for method in config.methods {
     if !isIdentifier(method.name) {
       throw Refusal(
@@ -86,12 +116,21 @@ private func check(_ config: Config) throws(Refusal) {
         "the methods \(other) and \(method.name) have one client function, \(lowercasingFirst(method.name))"
       )
     }
-    if case .get = method, config.kotlin != nil {
-      throw Refusal(
-        "\(method.name) is a get method, which has no Kotlin client; set kotlin to nil, or make it a post"
-      )
+    switch method {
+    case .post(let name, let input, let output):
+      posts.append(Post(name: name, input: input, output: output))
+    case .get(let name, _):
+      if config.kotlin != nil {
+        throw Refusal(
+          "\(name) is a get method, which has no Kotlin client; set kotlin to nil, or make it a post"
+        )
+      }
     }
   }
+  return CheckedConfig(
+    methods: config.methods, otherTypes: config.otherTypes, pathPrefix: config.pathPrefix,
+    schemaFolder: config.schemaFolder, swiftFile: config.swiftFile,
+    kotlin: config.kotlin.map { KotlinTarget(file: $0.file, package: $0.package, posts: posts) })
 }
 
 private let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -119,10 +158,10 @@ private func folders(of path: String) -> [String]? {
 /// The generated files by their paths, from the Swift files under root's schemaFolder and its subfolders. What it
 /// cannot write it refuses by throwing a Refusal.
 public func generate(_ config: Config, root: URL) throws -> [String: String] {
-  try generate(
-    config,
-    sources: schemaSources(
-      under: root.appending(path: config.schemaFolder), named: config.schemaFolder))
+  let checked = try checked(config)
+  let sources = try schemaSources(
+    under: root.appending(path: checked.schemaFolder), named: checked.schemaFolder)
+  return try generated(checked, sources: sources)
 }
 
 /// Writes every generated file under root, making its folders.

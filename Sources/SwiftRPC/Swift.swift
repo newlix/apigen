@@ -35,13 +35,15 @@ func swiftDefault(_ type: Wire) -> String {
   }
 }
 
-func swiftText(_ config: Config, structures: [Structure]) -> String {
-  var out = header(config)
+func swiftText(
+  methods: [Method], pathPrefix: String, schemaFolder: String, structures: [Structure]
+) -> String {
+  var out = header(schemaFolder: schemaFolder)
   out += """
 
     import Foundation
 
-    /// The wire types of \(config.schemaFolder). An app type that needs another shape
+    /// The wire types of \(schemaFolder). An app type that needs another shape
     /// converts from these.
     public enum API {
 
@@ -73,7 +75,7 @@ func swiftText(_ config: Config, structures: [Structure]) -> String {
   }
   out += """
         /// What every method's path starts with, relative to the server's base URL.
-        public static let pathPrefix = "\(config.pathPrefix)"
+        public static let pathPrefix = "\(pathPrefix)"
     }
 
 
@@ -84,7 +86,7 @@ func swiftText(_ config: Config, structures: [Structure]) -> String {
   if structures.contains(where: \.hasTime) {
     out += swiftTimeCoding
   }
-  out += transport(config)
+  out += transport(methods: methods)
   return out
 }
 
@@ -165,8 +167,8 @@ private func swiftName(_ name: String) -> String {
 }
 
 /// The protocol the app's client conforms to, and one client function per method.
-private func transport(_ config: Config) -> String {
-  let hasGet = config.methods.contains {
+private func transport(methods: [Method]) -> String {
+  let hasGet = methods.contains {
     if case .get = $0 { true } else { false }
   }
   var out = """
@@ -181,7 +183,7 @@ private func transport(_ config: Config) -> String {
   }
   out += "}\n"
   out += "\nextension APITransport {\n"
-  for (index, method) in config.methods.enumerated() {
+  for (index, method) in methods.enumerated() {
     if index > 0 {
       out += "\n"
     }

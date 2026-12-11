@@ -636,6 +636,14 @@ struct GenerateTests {
     } throws: { error in
       "\(error)" == "swift-rpc: schemaFolder Missing/ is no folder under \(root.path)"
     }
+    // a Config's own fault is refused before its schema folder is looked for
+    var missingAndNoSwift = missing
+    missingAndNoSwift.swiftFile = ""
+    #expect {
+      _ = try generate(missingAndNoSwift, root: root)
+    } throws: { error in
+      "\(error)" == "swift-rpc: swiftFile is required"
+    }
     var noSlash = withKotlin()
     noSlash.schemaFolder = "Schema"
     var oneFunction = withKotlin()
