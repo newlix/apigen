@@ -16,7 +16,7 @@ func generate(_ config: Config, sources: [String: String]) throws(Refusal) -> [S
   named += config.otherTypes.map { NamedType(name: $0, namedBy: "a name in otherTypes") }
   let files = sources.sorted { $0.key < $1.key }.map { (file: $0.key, text: $0.value) }
   let found = try structures(named: named, sources: files, schemaFolder: config.schemaFolder)
-  var written = [config.swiftFile: swift(config, structures: found)]
+  var written = [config.swiftFile: swiftText(config, structures: found)]
   if let kotlin = config.kotlin {
     written[kotlin.file] = kotlinText(config, package: kotlin.package, structures: found)
   }
@@ -81,9 +81,9 @@ private func check(_ config: Config) throws(Refusal) {
         "the method name \"\(method.name)\" is not a letter then letters, digits and _, as a path and a function name are"
       )
     }
-    if let other = functions.updateValue(method.name, forKey: lowerFirst(method.name)) {
+    if let other = functions.updateValue(method.name, forKey: lowercasingFirst(method.name)) {
       throw Refusal(
-        "the methods \(other) and \(method.name) have one client function, \(lowerFirst(method.name))"
+        "the methods \(other) and \(method.name) have one client function, \(lowercasingFirst(method.name))"
       )
     }
     if case .get = method, config.kotlin != nil {
@@ -165,7 +165,7 @@ private func schemaSources(under folder: URL, named name: String) throws -> [Str
   where path.hasSuffix(".swift") {
     let data = try Data(contentsOf: folder.appending(path: path))
     guard let text = String(data: data, encoding: .utf8) else {
-      throw Refusal(file: name + path, line: 1, "the file is not UTF-8 text")
+      throw Refusal("the file is not UTF-8 text", file: name + path, line: 1)
     }
     sources[name + path] = text
   }

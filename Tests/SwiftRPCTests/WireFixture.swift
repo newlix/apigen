@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 
 @testable import SwiftRPC
 
@@ -73,7 +74,7 @@ struct WireFixture {
   }
 
   /// A value of the type that no other field of the sample has, so a field read under another's name shows.
-  func sample(_ type: Wire, path: String, count n: inout Int) -> JSON {
+  func sample(_ type: Wire, path: String, count n: inout Int) throws -> JSON {
     n += 1
     switch type {
     case .string: return .string(path)
@@ -83,48 +84,47 @@ struct WireFixture {
     // a third past an integer: a reader that takes it as a Float writes it back in fewer digits
     case .double: return .double(Double(n) + 1.0 / 3)
     case .time: return .integer(Self.sampleTime(n))
-    case .list(let inner): return .list([sample(inner, path: path + "[0]", count: &n)])
-    case .optional(let inner): return sample(inner, path: path, count: &n)
+    case .list(let inner): return .list([try sample(inner, path: path + "[0]", count: &n)])
+    case .optional(let inner): return try sample(inner, path: path, count: &n)
     case .structure(let name):
       var fields: [String: JSON] = [:]
-      for field in structure(named: name).fields {
-        fields[field.jsonName] = sample(field.type, path: path + "." + field.jsonName, count: &n)
+      for field in try structure(named: name).fields {
+        fields[field.jsonName] = try sample(
+          field.type, path: path + "." + field.jsonName, count: &n)
       }
       return .object(fields)
     }
   }
 
-  func structure(named name: String) -> Structure {
-    guard let found = structures.first(where: { $0.name == name }) else {
-      preconditionFailure("the fixture's schema reaches no struct \(name)")
-    }
-    return found
+  func structure(named name: String) throws -> Structure {
+    try #require(
+      structures.first { $0.name == name }, "the fixture's schema reaches no struct \(name)")
   }
 
-  func sample(of structure: Structure) -> JSON {
+  func sample(of structure: Structure) throws -> JSON {
     var n = 0
-    return sample(.structure(structure.name), path: structure.name, count: &n)
+    return try sample(.structure(structure.name), path: structure.name, count: &n)
   }
 
   /// Every sample by its type's name.
   var fixture: String {
-    var samples: [String: JSON] = [:]
-    for structure in structures {
-      samples[structure.name] = sample(of: structure)
+    get throws {
+      var samples: [String: JSON] = [:]
+      for structure in structures {
+        samples[structure.name] = try sample(of: structure)
+      }
+      return JSON.object(samples).indented() + "\n"
     }
-    return JSON.object(samples).indented() + "\n"
   }
 
   /// The first field of the wanted type, with its struct: an app's test builds that struct with that field as the
   /// one argument.
-  private func field(_ wanted: Wire) -> (structure: Structure, field: Field) {
-    for structure in structures {
-      if let field = structure.fields.first(where: { $0.type == wanted }) {
-        return (structure, field)
-      }
-    }
-    preconditionFailure(
-      "no type of the fixture's schema has a field of \(wanted), which an app's test builds")
+  private func field(_ wanted: Wire) throws -> (structure: Structure, field: Field) {
+    let found = structures.lazy.compactMap { structure in
+      structure.fields.first { $0.type == wanted }.map { (structure: structure, field: $0) }
+    }.first
+    return try #require(
+      found, "no type of the fixture's schema has a field of \(wanted), which an app's test builds")
   }
 
   /// The struct with every key null, which each app reads as its zero values.
@@ -152,7 +152,7 @@ struct WireFixture {
 
   /// The Swift app's test judges in the test body, one #expect per type: its helpers only find, decode and encode,
   /// and say what they could not find in their #require.
-  var swiftTest: String {
+  func swiftTest() throws -> String {
     var out = Self.header
     out += #"""
 
@@ -191,7 +191,7 @@ struct WireFixture {
 
       """#
     for structure in structures {
-      let text = Self.swiftRawString(sample(of: structure).compact)
+      let text = Self.swiftRawString(try sample(of: structure).compact)
       out +=
         "        try #expect(roundTripped(API.\(structure.name).self, \(text)) == \(text), \(Self.quoted(structure.name)))\n"
     }
@@ -211,7 +211,7 @@ struct WireFixture {
         "            try #expect(Set([decoded(API.\(name).self, json)]) == [API.\(name)()], \"\(name) from \\(json)\")\n"
       out += "        }\n"
     }
-    let (keyed, int) = field(.int)
+    let (keyed, int) = try field(.int)
     out += #"""
           }
 
@@ -224,7 +224,7 @@ struct WireFixture {
           }
 
       """#
-    let (timed, time) = field(.time)
+    let (timed, time) = try field(.time)
     let (type, name, key) = (timed.name, time.name, time.jsonName)
     let (made, under) = (Self.madeSecond, Self.underItsMillisecond)
     out += #"""
@@ -256,7 +256,7 @@ struct WireFixture {
     return out
   }
 
-  func kotlinTest(package: String) -> String {
+  func kotlinTest(package: String) throws -> String {
     let empty = Set(structures.filter(\.fields.isEmpty).map(\.name))
     var out = Self.header
     out += #"""
@@ -313,13 +313,13 @@ struct WireFixture {
       """
     for structure in structures {
       let name = structure.name
-      let initial = kotlinDefault(.structure(name), empty: empty)
+      let initial = kotlinDefault(.structure(name), emptyStructures: empty)
       out +=
         "    for (json in listOf(\"{}\", \(Self.quoted(nullObject(structure))), unknownKey)) {\n"
       out +=
         "      assertEquals(\"\(name) from $json\", \(initial), decoded(\(name).serializer(), json))\n    }\n"
     }
-    let (keyed, int) = field(.int)
+    let (keyed, int) = try field(.int)
     out += #"""
         }
 
@@ -332,7 +332,7 @@ struct WireFixture {
         }
 
       """#
-    let (timed, time) = field(.time)
+    let (timed, time) = try field(.time)
     let (type, name, key, made) = (timed.name, time.name, time.jsonName, Self.madeSecond)
     out += #"""
 

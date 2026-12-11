@@ -16,7 +16,7 @@ func kotlinType(_ type: Wire) -> String {
 
 /// What a missing or null key reads as: a field the server dropped keeps its zero value in an installed app. A
 /// struct with no fields is a Kotlin object, named with no call.
-func kotlinDefault(_ type: Wire, empty: Set<String>) -> String {
+func kotlinDefault(_ type: Wire, emptyStructures: Set<String>) -> String {
   switch type {
   case .string: "\"\""
   case .bool: "false"
@@ -24,7 +24,7 @@ func kotlinDefault(_ type: Wire, empty: Set<String>) -> String {
   case .double: "0.0"
   case .list: "emptyList()"
   case .optional, .time: "null"
-  case .structure(let name): empty.contains(name) ? name : name + "()"
+  case .structure(let name): emptyStructures.contains(name) ? name : name + "()"
   }
 }
 
@@ -42,8 +42,8 @@ let kotlinKeywords: Set<String> = [
 ]
 
 func kotlinText(_ config: Config, package: String, structures: [Structure]) -> String {
-  let withTime = structures.contains(where: \.hasTime)
-  let empty = Set(structures.filter(\.fields.isEmpty).map(\.name))
+  let hasTime = structures.contains(where: \.hasTime)
+  let emptyStructures = Set(structures.filter(\.fields.isEmpty).map(\.name))
   var out = header(config)
   out += "\npackage " + package + "\n\n"
   out += """
@@ -52,7 +52,7 @@ func kotlinText(_ config: Config, package: String, structures: [Structure]) -> S
     import kotlinx.serialization.Serializable
 
     """
-  if withTime {
+  if hasTime {
     out += """
       import kotlinx.serialization.descriptors.PrimitiveKind
       import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -63,7 +63,7 @@ func kotlinText(_ config: Config, package: String, structures: [Structure]) -> S
       """
   }
   out += "import kotlinx.serialization.json.Json\n"
-  if withTime {
+  if hasTime {
     out += """
       import kotlinx.serialization.json.JsonDecoder
       import kotlinx.serialization.json.jsonPrimitive
@@ -85,7 +85,7 @@ func kotlinText(_ config: Config, package: String, structures: [Structure]) -> S
 
 
     """
-  if withTime {
+  if hasTime {
     out += kotlinTimeSerializer
   }
   for structure in structures {
@@ -95,11 +95,12 @@ func kotlinText(_ config: Config, package: String, structures: [Structure]) -> S
     }
     out += "@Serializable\ndata class \(structure.name)(\n"
     for field in structure.fields {
-      let with = field.type == .time ? "@Serializable(with = ApiTimeSerializer::class) " : ""
+      let serializer = field.type == .time ? "@Serializable(with = ApiTimeSerializer::class) " : ""
       let type = kotlinType(field.type)
-      let initial = kotlinDefault(field.type, empty: empty)
+      let initial = kotlinDefault(field.type, emptyStructures: emptyStructures)
       let name = kotlinName(field.name)
-      out += "    @SerialName(\"\(field.jsonName)\") \(with)val \(name): \(type) = \(initial),\n"
+      out +=
+        "    @SerialName(\"\(field.jsonName)\") \(serializer)val \(name): \(type) = \(initial),\n"
     }
     out += ")\n\n"
   }
@@ -122,7 +123,7 @@ func kotlinText(_ config: Config, package: String, structures: [Structure]) -> S
 
     """
   for method in config.methods {
-    let function = kotlinName(lowerFirst(method.name))
+    let function = kotlinName(lowercasingFirst(method.name))
     guard case .post(let name, let input, let output) = method else {
       preconditionFailure("\(method.name) is a get method, which generate refuses with Kotlin")
     }
@@ -164,6 +165,6 @@ func header(_ config: Config) -> String {
   """
 }
 
-func lowerFirst(_ name: String) -> String {
+func lowercasingFirst(_ name: String) -> String {
   name.prefix(1).lowercased() + name.dropFirst()
 }

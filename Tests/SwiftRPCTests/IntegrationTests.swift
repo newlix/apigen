@@ -91,7 +91,7 @@ private func faults(of value: JSON, path: String, seen: inout [String: String]) 
 /// The shape a fixture must hold for a field type: its wrappers and leaf, a struct with no fields apart (Kotlin's
 /// data object), and past one wrapper its wrappers alone, since the generators decide by a field's outermost wrapper
 /// and recurse below it.
-private func shape(of type: Wire, empty: Set<String>) -> String {
+private func shape(of type: Wire, empty: Set<String>) throws -> String {
   var wrappers: [String] = []
   var leaf = type
   while true {
@@ -109,16 +109,18 @@ private func shape(of type: Wire, empty: Set<String>) -> String {
   if wrappers.count > 1 {
     return outside + " of any type"
   }
-  switch leaf {
-  case .string: return outside + "string"
-  case .bool: return outside + "bool"
-  case .int: return outside + "int"
-  case .int64: return outside + "int64"
-  case .double: return outside + "double"
-  case .time: return outside + "time"
-  case .structure(let name): return outside + (empty.contains(name) ? "empty struct" : "struct")
-  case .list, .optional: preconditionFailure("a wrapper is no leaf")
-  }
+  let leafShape: String? =
+    switch leaf {
+    case .string: "string"
+    case .bool: "bool"
+    case .int: "int"
+    case .int64: "int64"
+    case .double: "double"
+    case .time: "time"
+    case .structure(let name): empty.contains(name) ? "empty struct" : "struct"
+    case .list, .optional: nil
+    }
+  return outside + (try #require(leafShape, "a wrapper is no leaf"))
 }
 
 struct IntegrationTests {
@@ -131,9 +133,9 @@ struct IntegrationTests {
     let files = [
       swift.swiftFile: try #require(try generate(swift, root: root)[swift.swiftFile]),
       kotlinFile: try #require(try generate(kotlin, root: root)[kotlinFile]),
-      WireFixture.fixtureFile: wire.fixture,
-      WireFixture.swiftTestFile: wire.swiftTest,
-      WireFixture.kotlinTestFile: wire.kotlinTest(package: kotlinPackage),
+      WireFixture.fixtureFile: try wire.fixture,
+      WireFixture.swiftTestFile: try wire.swiftTest(),
+      WireFixture.kotlinTestFile: try wire.kotlinTest(package: kotlinPackage),
     ]
     for (path, content) in files.sorted(by: { $0.key < $1.key }) {
       let file = root.appending(path: path)
@@ -150,7 +152,7 @@ struct IntegrationTests {
     let wire = try fixture()
     #expect(wire.structures.count == 8)
     for structure in wire.structures {
-      guard case .object(let sample) = wire.sample(of: structure) else {
+      guard case .object(let sample) = try wire.sample(of: structure) else {
         Issue.record("\(structure.name)'s sample is no object")
         continue
       }
@@ -173,23 +175,23 @@ struct IntegrationTests {
       ])
   }
 
-  @Test func aNumbersSampleIsOneALossyReaderWouldChange() {
+  @Test func aNumbersSampleIsOneALossyReaderWouldChange() throws {
     let wire = WireFixture(structures: [])
     for after in 0..<50 {
       var n = after
-      guard case .integer(let whole) = wire.sample(.int64, path: "x", count: &n) else {
+      guard case .integer(let whole) = try wire.sample(.int64, path: "x", count: &n) else {
         Issue.record("an Int64's sample is no integer")
         return
       }
       #expect(Int64(Double(whole)) != whole, "the Int64 sample \(whole) survives a Double")
       n = after
-      guard case .integer(let time) = wire.sample(.time, path: "x", count: &n) else {
+      guard case .integer(let time) = try wire.sample(.time, path: "x", count: &n) else {
         Issue.record("a time's sample is no integer")
         return
       }
       #expect(time % 1000 != 0, "the time sample \(time) is on a whole second")
       n = after
-      guard case .double(let fraction) = wire.sample(.double, path: "x", count: &n) else {
+      guard case .double(let fraction) = try wire.sample(.double, path: "x", count: &n) else {
         Issue.record("a Double's sample is no double")
         return
       }
@@ -205,7 +207,8 @@ struct IntegrationTests {
   @Test func everyShapeGenerateTakesIsHeldByAnIntegrationType() throws {
     let wire = try fixture()
     let empty = Set(wire.structures.filter(\.fields.isEmpty).map(\.name))
-    let held = Set(wire.structures.flatMap(\.fields).map { shape(of: $0.type, empty: empty) })
+    let held = Set(
+      try wire.structures.flatMap(\.fields).map { try shape(of: $0.type, empty: empty) })
     let leaves = [
       "String", "Bool", "Int", "Int64", "Double", "Date", "Note", "Extra", "Int8", "Int16", "Int32",
       "UInt", "UInt64",
@@ -222,7 +225,7 @@ struct IntegrationTests {
           continue
         }
         taken.append(type)
-        let wanted = shape(of: probed.type, empty: empty)
+        let wanted = try shape(of: probed.type, empty: empty)
         #expect(
           held.contains(wanted),
           "generate takes a field of type \(type), and no integration type holds a \(wanted)")
@@ -243,10 +246,10 @@ struct IntegrationTests {
     let fromMethods = try structures(
       roots: config.methods.flatMap(\.typeNames))
     let names = Set(wire.structures.map(\.name))
-    let isNestedTwoDeep = wire.structures.contains { outer in
-      outer.fields.contains { field in
-        field.type.structure.map {
-          wire.structure(named: $0).fields.contains { $0.type.structure != nil }
+    let isNestedTwoDeep = try wire.structures.contains { outer in
+      try outer.fields.contains { field in
+        try field.type.structure.map {
+          try wire.structure(named: $0).fields.contains { $0.type.structure != nil }
         } ?? false
       }
     }
@@ -265,10 +268,10 @@ struct IntegrationTests {
   /// The apps' tests decide these, and a change of the machinery that drops one fails here.
   @Test func theAppsTestsHoldTheirJudgments() throws {
     let wire = try fixture()
-    let (swift, kotlin) = (wire.swiftTest, wire.kotlinTest(package: kotlinPackage))
+    let (swift, kotlin) = (try wire.swiftTest(), try wire.kotlinTest(package: kotlinPackage))
     for structure in wire.structures {
       let name = structure.name
-      let text = WireFixture.swiftRawString(wire.sample(of: structure).compact)
+      let text = WireFixture.swiftRawString(try wire.sample(of: structure).compact)
       #expect(
         swift.contains(
           "try #expect(roundTripped(API.\(name).self, \(text)) == \(text), \"\(name)\")\n"))

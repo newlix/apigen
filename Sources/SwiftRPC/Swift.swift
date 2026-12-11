@@ -2,7 +2,7 @@ import SwiftParser
 import SwiftSyntax
 
 /// The field's name as Swift writes it: between backticks where the schema wrote it so.
-private func name(_ field: Field) -> String {
+private func escapedName(_ field: Field) -> String {
   field.isEscaped ? "`\(field.name)`" : field.name
 }
 
@@ -35,7 +35,7 @@ func swiftDefault(_ type: Wire) -> String {
   }
 }
 
-func swift(_ config: Config, structures: [Structure]) -> String {
+func swiftText(_ config: Config, structures: [Structure]) -> String {
   var out = header(config)
   out += """
 
@@ -53,21 +53,21 @@ func swift(_ config: Config, structures: [Structure]) -> String {
       continue
     }
     for field in structure.fields {
-      out += "        public var \(name(field)): \(swiftType(field.type))\n"
+      out += "        public var \(escapedName(field)): \(swiftType(field.type))\n"
     }
     out += "\n        public init(\n"
     for (index, field) in structure.fields.enumerated() {
       let comma = index == structure.fields.count - 1 ? "" : ","
       out +=
-        "            \(name(field)): \(swiftType(field.type)) = \(swiftDefault(field.type))\(comma)\n"
+        "            \(escapedName(field)): \(swiftType(field.type)) = \(swiftDefault(field.type))\(comma)\n"
     }
     out += "        ) {\n"
     for field in structure.fields {
-      out += "            self.\(name(field)) = \(name(field))\n"
+      out += "            self.\(escapedName(field)) = \(escapedName(field))\n"
     }
     out += "        }\n\n        enum CodingKeys: String, CodingKey {\n"
     for field in structure.fields {
-      out += "            case \(name(field)) = \"\(field.jsonName)\"\n"
+      out += "            case \(escapedName(field)) = \"\(field.jsonName)\"\n"
     }
     out += "        }\n    }\n\n"
   }
@@ -96,8 +96,8 @@ private func coding(of structure: Structure) -> String {
   out += "        let c = try decoder.container(keyedBy: CodingKeys.self)\n        try self.init(\n"
   for (index, field) in structure.fields.enumerated() {
     let comma = index == structure.fields.count - 1 ? "" : ","
-    let key = ".\(name(field))"
-    out += "            \(name(field)): "
+    let key = ".\(escapedName(field))"
+    out += "            \(escapedName(field)): "
     switch field.type {
     case .time:
       out += "c.time(forKey: \(key))"
@@ -116,13 +116,14 @@ private func coding(of structure: Structure) -> String {
     out += "    public func encode(to encoder: Encoder) throws {\n"
     out += "        var c = encoder.container(keyedBy: CodingKeys.self)\n"
     for field in structure.fields {
-      let key = ".\(name(field))"
+      let key = ".\(escapedName(field))"
       switch field.type {
       // self.: a field may be named c or encoder
-      case .time: out += "        try c.encode(time: self.\(name(field)), forKey: \(key))\n"
-      case .optional: out += "        try c.encodeIfPresent(self.\(name(field)), forKey: \(key))\n"
+      case .time: out += "        try c.encode(time: self.\(escapedName(field)), forKey: \(key))\n"
+      case .optional:
+        out += "        try c.encodeIfPresent(self.\(escapedName(field)), forKey: \(key))\n"
       case .string, .bool, .int, .int64, .double, .structure, .list:
-        out += "        try c.encode(self.\(name(field)), forKey: \(key))\n"
+        out += "        try c.encode(self.\(escapedName(field)), forKey: \(key))\n"
       }
     }
     out += "    }\n"
@@ -184,7 +185,7 @@ private func transport(_ config: Config) -> String {
     if index > 0 {
       out += "\n"
     }
-    let function = swiftName(lowerFirst(method.name))
+    let function = swiftName(lowercasingFirst(method.name))
     switch method {
     case .get(let name, let output):
       out += "    public func \(function)() async throws -> API.\(output) {\n"

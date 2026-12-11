@@ -3,7 +3,7 @@ import SwiftParserDiagnostics
 import SwiftSyntax
 
 /// A struct as its source declares it, before any of it is judged.
-struct Declared {
+struct StructDeclaration {
   let name: String
   let file: String
   let line: Int
@@ -26,7 +26,7 @@ struct Property {
   /// Whether the source writes the name between backticks, as a Swift keyword must be.
   let isEscaped: Bool
   /// nil when no type is written after the property's own name (`var count = 0`, the `a` of `var a, b: Int`).
-  let type: Written?
+  let type: WrittenType?
   /// What it is written as, for a refusal's words.
   let typeText: String
   let attributes: [String]
@@ -44,7 +44,7 @@ struct KeyCase {
 
 /// A property's type as it is written. Syntax names no declaration, so a name is only a name until the structs of
 /// every source are known.
-indirect enum Written: Equatable {
+indirect enum WrittenType: Equatable {
   case string
   case bool
   case int
@@ -52,20 +52,20 @@ indirect enum Written: Equatable {
   case double
   case date
   case named(String)
-  case list(Written)
-  case optional(Written)
+  case list(WrittenType)
+  case optional(WrittenType)
   /// Any other spelling.
   case other
 
   init(_ type: TypeSyntax) {
     if let optional = type.as(OptionalTypeSyntax.self) {
-      self = .optional(Written(optional.wrappedType))
+      self = .optional(WrittenType(optional.wrappedType))
     } else if let array = type.as(ArrayTypeSyntax.self) {
-      self = .list(Written(array.element))
+      self = .list(WrittenType(array.element))
     } else if let identifier = type.as(IdentifierTypeSyntax.self),
       identifier.genericArgumentClause == nil
     {
-      self = Written(name: identifier.name.text)
+      self = WrittenType(name: identifier.name.text)
     } else {
       self = .other
     }
@@ -86,8 +86,8 @@ indirect enum Written: Equatable {
 
 /// What one source declares: every struct at any depth, in the order it declares them, and where it extends a type,
 /// by the type's name.
-struct Scan {
-  var structs: [Declared] = []
+struct Declarations {
+  var structs: [StructDeclaration] = []
   var extensions: [Extension] = []
 }
 
@@ -97,7 +97,7 @@ struct Extension {
   let line: Int
 }
 
-func scan(_ source: String, file: String) throws(Refusal) -> Scan {
+func declarations(in source: String, file: String) throws(Refusal) -> Declarations {
   let tree = Parser.parse(source: source)
   let collector = Collector(file: file, tree: tree)
   if let first = ParseDiagnosticsGenerator.diagnostics(for: tree).first {
@@ -111,7 +111,7 @@ func scan(_ source: String, file: String) throws(Refusal) -> Scan {
 private final class Collector: SyntaxVisitor {
   let file: String
   let lines: SourceLocationConverter
-  var found = Scan()
+  var found = Declarations()
 
   init(file: String, tree: SourceFileSyntax) {
     self.file = file
@@ -120,7 +120,8 @@ private final class Collector: SyntaxVisitor {
   }
 
   override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind {
-    var declared = Declared(name: node.name.text, file: file, line: line(of: node.structKeyword))
+    var declared = StructDeclaration(
+      name: node.name.text, file: file, line: line(of: node.structKeyword))
     if node.genericParameterClause != nil {
       declared.problems.append(
         Problem(
@@ -149,7 +150,7 @@ private final class Collector: SyntaxVisitor {
 
   /// A schema struct holds `var` properties, a CodingKeys enum and nested structs; any other member is a problem,
   /// as nothing compiles the schema and the generated type would not have it.
-  private func read(_ member: DeclSyntax, into declared: inout Declared) {
+  private func read(_ member: DeclSyntax, into declared: inout StructDeclaration) {
     let name = declared.name
     func problem(_ text: String) {
       declared.problems.append(Problem(line: line(of: member), text: text))
@@ -181,14 +182,14 @@ private final class Collector: SyntaxVisitor {
         } else {
           "the member `\(member.trimmedDescription.prefix { $0 != "{" && $0 != "\n" }.trimmingCharacters(in: .whitespaces))`"
         }
-      problem("\(name) has \(what); \(holds)")
+      problem("\(name) has \(what); \(memberRule)")
     }
   }
 
-  private let holds =
+  private let memberRule =
     "a schema struct holds fields (var name: Type), a CodingKeys enum and nested structs, nothing else"
 
-  private func read(_ variable: VariableDeclSyntax, into declared: inout Declared) {
+  private func read(_ variable: VariableDeclSyntax, into declared: inout StructDeclaration) {
     let attributes = variable.attributes.map(\.trimmedDescription)
     let modifiers = variable.modifiers.map(\.trimmedDescription)
     for binding in variable.bindings {
@@ -198,12 +199,12 @@ private final class Collector: SyntaxVisitor {
       let field = "\(declared.name).\(name)"
       var problem: String?
       if modifiers.contains("static") {
-        problem = "\(declared.name) has the static property \(name); \(holds)"
+        problem = "\(declared.name) has the static property \(name); \(memberRule)"
       } else if let accessors = binding.accessorBlock?.accessors {
         problem =
           isObservers(accessors)
           ? "\(field) has an observer, which the generated type would not have; write var \(name): Type alone"
-          : "\(declared.name) has the computed property \(name); \(holds)"
+          : "\(declared.name) has the computed property \(name); \(memberRule)"
       } else if let modifier = modifiers.first {
         problem =
           "\(field) is written with \(modifier); a field is written var \(name): Type, and the generated type makes it public"
@@ -220,7 +221,8 @@ private final class Collector: SyntaxVisitor {
       let type = binding.typeAnnotation?.type
       declared.properties.append(
         Property(
-          name: name, line: line, isEscaped: written.hasPrefix("`"), type: type.map(Written.init),
+          name: name, line: line, isEscaped: written.hasPrefix("`"),
+          type: type.map(WrittenType.init),
           typeText: type?.trimmedDescription ?? "", attributes: attributes))
     }
   }

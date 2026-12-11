@@ -71,7 +71,7 @@ public struct Refusal: Error, Equatable, CustomStringConvertible {
   }
 
   /// A refusal of something the schema declares, opened by its place as a compiler writes one.
-  init(file: String, line: Int, _ what: String) {
+  init(_ what: String, file: String, line: Int) {
     self.init("\(file):\(line): \(what)")
   }
 }
