@@ -80,7 +80,7 @@ data class Shelf(
     @SerialName("slots") val slots: List<Note?> = emptyList(),
     @SerialName("labels") val labels: List<String>? = null,
     @SerialName("opened") @Serializable(with = ApiTimeSerializer::class) val opened: kotlin.time.Instant? = null,
-    @SerialName("subtitle") val subtitle: String?? = null,
+    @SerialName("subtitle") val subtitle: String? = null,
 )
 
 @Serializable

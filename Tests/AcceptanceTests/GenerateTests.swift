@@ -194,6 +194,16 @@ struct GenerateTests {
     #expect(fields(of: "Card", in: kotlin(roots: ["Card"], ["A.swift": source])) == want)
   }
 
+  @Test func anOptionalOfAnOptionalIsOneNullableInKotlin() {
+    let written = kotlin(roots: ["A"], ["A.swift": "struct A { var a: String??; var b: [Int??] }"])
+    let want = """
+          @SerialName("a") val a: String? = null,
+          @SerialName("b") val b: List<Long?> = emptyList(),
+
+      """
+    #expect(fields(of: "A", in: written) == want)
+  }
+
   /// With no CodingKeys a field's JSON name is the property's own, letter for letter: no case is changed.
   @Test func aFieldsJSONNameIsItsPropertysNameLetterForLetter() throws {
     var config = withKotlin()

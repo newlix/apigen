@@ -7,6 +7,8 @@ func kotlinType(_ type: Wire) -> String {
   // in full, whatever the API names a type of its own
   case .time: "kotlin.time.Instant?"
   case .list(let inner): "List<" + kotlinType(inner) + ">"
+  // Kotlin has one null: a second ? is a warning its compiler gives
+  case .optional(.optional(let inner)): kotlinType(.optional(inner))
   case .optional(let inner): kotlinType(inner) + "?"
   case .structure(let name): name
   }

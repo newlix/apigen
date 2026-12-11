@@ -14,4 +14,10 @@ dependencies {
 
 kotlin {
     jvmToolchain(21)
+    // the generated file and the wire tests compile with no warning, as an app's gate would have them; no
+    // explicitApi(): the file is an app module's, where a written `public` is itself a warning
+    compilerOptions {
+        allWarningsAsErrors = true
+        extraWarnings = true
+    }
 }
