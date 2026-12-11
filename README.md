@@ -1,4 +1,4 @@
-# apigen
+# swift-rpc
 
 Writes both sides' code of an API from one schema: the Swift file a Swift server and its Swift apps compile, and, when
 asked, the Kotlin file of an Android app. Each holds the API's types with their JSON names and one client function per
@@ -6,7 +6,7 @@ method. A missing or null key reads as the field's zero value, so a server can d
 already installed. The Swift types are public, `Codable`, `Hashable` and `Sendable`, with a public memberwise init
 whose every argument defaults to its field's zero value.
 
-The schema is plain Swift structs in a folder no target compiles. `APIGen` reads it as syntax: each struct's stored
+The schema is plain Swift structs in a folder no target compiles. `SwiftRPC` reads it as syntax: each struct's stored
 properties are its fields, a property's JSON name is its own name (or its raw value in a `CodingKeys` enum the struct
 declares), and `Config` names the methods' and the other root types by name.
 
@@ -21,8 +21,8 @@ struct Note {
 ```
 
 ```swift
-// Sources/apigen/main.swift, a small executable of the repository
-import APIGen
+// Sources/generate/main.swift, a small executable of the repository
+import SwiftRPC
 import Foundation
 
 let config = Config(
@@ -58,20 +58,20 @@ field; `write` and `staleFiles` throw the same. A word Swift or Kotlin reserves 
 A time is a field of type `Date?`, the one form for it: `Date`, `[Date]` and `Date??` are refused.
 
 On the wire it is the whole number of milliseconds since 1970 in UTC, `1796976000123`, which JavaScript's
-`Date.getTime()` gives and `new Date(ms)` takes; no time is no key as Swift writes it and `null` as Kotlin does, and both read either. The apps hold
-a Swift `Date?` and a Kotlin `kotlin.time.Instant?`, `nil` and `null` for no time or a missing key; the generated code
-reads and writes the number itself, whatever date strategy the app's `JSONDecoder` has. A time the app made is written
-to the millisecond: Kotlin drops what is finer, and Swift, whose `Date` holds seconds as a `Double`, writes the
-nearest.
+`Date.getTime()` gives and `new Date(ms)` takes; no time is no key as Swift writes it and `null` as Kotlin does, and
+both read either. The apps hold a Swift `Date?` and a Kotlin `kotlin.time.Instant?`, `nil` and `null` for no time or a
+missing key; the generated code reads and writes the number itself, whatever date strategy the app's `JSONDecoder`
+has. A time the app made is written to the millisecond: Kotlin drops what is finer, and Swift, whose `Date` holds
+seconds as a `Double`, writes the nearest.
 
 ## Tests
 
 The wire format (JSON names, defaults for missing keys, number precision, times) is tested on this module's own schema,
-`Tests/APIGenTests/Fixtures/Wire.swift`, whose fields hold every shape `generate` takes; a test fails when it takes a
+`Tests/SwiftRPCTests/Fixtures/Wire.swift`, whose fields hold every shape `generate` takes; a test fails when it takes a
 shape no such field holds. `integration/` holds what the module writes from it: the two generated API files, a sample
 of every type in `wire.json`, and each app's wire tests. Each number's sample is one a narrower reader changes (an odd
 `Int` or `Int64` above 2^53, a `Double` a third past an integer, a time off the whole second). `swift test` fails
-while a file under `integration/` is stale, and `APIGEN_UPDATE=1 swift test` rewrites them.
+while a file under `integration/` is stale, and `SWIFTRPC_UPDATE=1 swift test` rewrites them.
 
 `./integration.sh [mac-ssh-host]` runs, and prints each as ran and passed, FAILED or NOT RUN:
 - Swift: `swift test` in `integration/swift`, here and, from Linux, on the Mac given: every type decodes its sample and

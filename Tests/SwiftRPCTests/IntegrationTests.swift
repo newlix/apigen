@@ -1,13 +1,13 @@
 import Foundation
 import Testing
 
-@testable import APIGen
+@testable import SwiftRPC
 
 private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent()
   .deletingLastPathComponent()
 
-private let schemaDir = "Tests/APIGenTests/Fixtures/"
+private let schemaDir = "Tests/SwiftRPCTests/Fixtures/"
 private let kotlinPackage = "app.api"
 
 /// The module's own schema for the Kotlin project, every method a POST.
@@ -108,7 +108,7 @@ private func shape(of type: Wire, empty: Set<String>) -> String {
 }
 
 struct IntegrationTests {
-  /// The integration projects hold what generate and the test machinery write now. `APIGEN_UPDATE=1 swift test`
+  /// The integration projects hold what generate and the test machinery write now. `SWIFTRPC_UPDATE=1 swift test`
   /// rewrites them.
   @Test func theIntegrationProjectsHoldWhatTheModuleWritesNow() throws {
     let (swift, kotlin) = (integrationSwift(), integrationKotlin())
@@ -123,12 +123,12 @@ struct IntegrationTests {
     ]
     for (path, content) in files.sorted(by: { $0.key < $1.key }) {
       let file = root.appending(path: path)
-      if ProcessInfo.processInfo.environment["APIGEN_UPDATE"] == "1" {
+      if ProcessInfo.processInfo.environment["SWIFTRPC_UPDATE"] == "1" {
         try Data(content.utf8).write(to: file)
       }
       // a missing file is stale too
       let isHeld = (try? String(contentsOf: file, encoding: .utf8)) == content
-      #expect(isHeld, "\(path) is stale: APIGEN_UPDATE=1 swift test rewrites it")
+      #expect(isHeld, "\(path) is stale: SWIFTRPC_UPDATE=1 swift test rewrites it")
     }
   }
 

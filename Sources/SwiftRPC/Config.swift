@@ -58,11 +58,11 @@ public struct Method: Sendable {
   }
 }
 
-/// What apigen cannot write, in words that name the type and the field.
+/// What swift-rpc cannot write, in words that name the type and the field.
 public struct Refusal: Error, Equatable, CustomStringConvertible {
   public let description: String
 
   init(_ what: String) {
-    description = "apigen: " + what
+    description = "swift-rpc: " + what
   }
 }
