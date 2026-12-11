@@ -182,6 +182,29 @@ struct GenerateTests {
     #expect(fields(of: "Card", in: kotlin(roots: ["Card"], ["A.swift": source])) == want)
   }
 
+  /// With no CodingKeys a field's JSON name is the property's own, letter for letter: no case is changed.
+  @Test func aFieldsJSONNameIsItsPropertysNameLetterForLetter() throws {
+    var config = withKotlin()
+    config.methods = []
+    config.types = ["A"]
+    let source = "struct A { var createdAt: String; var URLPath: String; var page_size: Int }"
+    let written = try generate(config, sources: ["A.swift": source])
+    let want = """
+          @SerialName("createdAt") val createdAt: String = "",
+          @SerialName("URLPath") val URLPath: String = "",
+          @SerialName("page_size") val page_size: Long = 0L,
+
+      """
+    #expect(fields(of: "A", in: try #require(written[kotlinFile])) == want)
+    let swift = try #require(written[config.swiftFile])
+    for line in [
+      "            case createdAt = \"createdAt\"\n", "            case URLPath = \"URLPath\"\n",
+      "            case page_size = \"page_size\"\n",
+    ] {
+      #expect(swift.contains(line), "the Swift file has no \(line)")
+    }
+  }
+
   /// A struct declared inside another type or in a subfolder is found by its own name, and a Kotlin hard keyword is
   /// written between backticks.
   @Test func aStructIsFoundByItsNameWhereverItIsDeclared() {
