@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The Swift module's gate, beside the Go module's (README, Gate): swift-format, the build with every warning an error,
-# and the tests, each its own step; a failing step prints its output and the gate stops there. It prints "gate: ok".
+# The gate: swift-format, the build with every warning an error, and the tests, each its own step; a failing step
+# prints its output and the gate stops there. It prints "gate: ok". The apps' wire tests are ./integration.sh.
 set -Eeuo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 PATH=$HOME/.local/share/swiftly/bin:$PATH
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
@@ -23,7 +23,7 @@ tests() {
   grep -Eq 'Test run with [1-9][0-9]* tests? in .* passed' "$logs/$step.log" || { echo "no test ran"; return 1; }
 }
 
-run format swift/scripts/swift-format.sh lint Package.swift swift
+run format scripts/swift-format.sh lint Package.swift Sources Tests
 run build swift build --build-tests
 run test tests
 echo "gate: ok"

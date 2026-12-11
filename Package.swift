@@ -1,6 +1,5 @@
 // swift-tools-version: 6.2
-// apigen in Swift: the Swift file and the Kotlin file of an API, from a schema of Swift structs. The Go module beside
-// it (go.mod) writes the same from Go types.
+// apigen: the Swift file and the Kotlin file of an API, from a schema of Swift structs.
 import PackageDescription
 
 let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]
@@ -21,9 +20,8 @@ let package = Package(
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "SwiftParser", package: "swift-syntax"),
       ],
-      path: "swift/Sources/APIGen", swiftSettings: strict),
-    .testTarget(
-      name: "APIGenTests", dependencies: ["APIGen"], path: "swift/Tests/APIGenTests",
       swiftSettings: strict),
+    .testTarget(
+      name: "APIGenTests", dependencies: ["APIGen"], swiftSettings: strict),
   ]
 )

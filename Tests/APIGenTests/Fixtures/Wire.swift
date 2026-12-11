@@ -1,7 +1,7 @@
 import Foundation
 
-// The module's own schema, the Swift of the Go module's Note, Shelf and the rest (apigen_test.go): every shape generate
-// takes. The tests read this file as the generator's source.
+// The module's own schema: its fields hold every shape generate takes (IntegrationTests checks that). The tests read
+// this file as the generator's source, and the integration projects hold what generate writes from it.
 
 struct Note {
   var id: String

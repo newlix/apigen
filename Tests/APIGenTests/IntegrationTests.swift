@@ -1,0 +1,341 @@
+import Foundation
+import Testing
+
+@testable import APIGen
+
+private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+
+private let schemaDir = "Tests/APIGenTests/Fixtures/"
+private let kotlinPackage = "app.api"
+
+/// The module's own schema for the Kotlin project, every method a POST.
+private func integrationKotlin() -> Config {
+  Config(
+    methods: [
+      Method(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput"),
+      Method(name: "ListShelves", input: "ListShelvesInput", output: "ListShelvesOutput"),
+    ],
+    types: ["Extra", "ErrorBody"], pathPrefix: "/v1/", schemaDir: schemaDir,
+    swiftFile: "integration/swift/Sources/App/API.generated.swift",
+    kotlin: Kotlin(
+      file: "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt", package: kotlinPackage))
+}
+
+/// The same for the Swift project, with a Get method, which Kotlin has none of.
+private func integrationSwift() -> Config {
+  var config = integrationKotlin()
+  config.methods[1].isGet = true
+  config.kotlin = nil
+  return config
+}
+
+private func schema() throws -> [(file: String, text: String)] {
+  let file = schemaDir + "Wire.swift"
+  return [(file, try String(contentsOf: root.appending(path: file), encoding: .utf8))]
+}
+
+private func structures(roots: [String], with probe: String? = nil) throws -> [Structure] {
+  var sources = try schema()
+  if let probe {
+    sources.append((schemaDir + "Probe.swift", probe))
+  }
+  return try structures(roots: roots, sources: sources, schemaDir: schemaDir)
+}
+
+private func fixture() throws -> WireFixture {
+  let config = integrationKotlin()
+  return WireFixture(
+    structures: try structures(
+      roots: config.methods.flatMap { [$0.input, $0.output] } + config.types))
+}
+
+/// A value two fields share, or an empty list, in one sample. A number is told by its text, as a lossy reader would
+/// not tell it: 2^53+3 and 2^53+5 are one Double.
+private func faults(of value: JSON, path: String, seen: inout [String: String]) -> [String] {
+  switch value {
+  case .bool: return []
+  case .string, .integer, .double:
+    defer { seen[value.compact] = path }
+    return seen[value.compact].map { ["\(path) has the value of \($0), \(value.compact)"] } ?? []
+  case .list(let items):
+    var found = items.isEmpty ? ["\(path) is an empty list"] : []
+    for (index, item) in items.enumerated() {
+      found += faults(of: item, path: "\(path)[\(index)]", seen: &seen)
+    }
+    return found
+  case .object(let fields):
+    var found: [String] = []
+    for (key, item) in fields.sorted(by: { $0.key < $1.key }) {
+      found += faults(of: item, path: "\(path).\(key)", seen: &seen)
+    }
+    return found
+  }
+}
+
+/// The shape a fixture must hold for a field type: its wrappers and leaf, a struct with no fields apart (Kotlin's
+/// data object), and past one wrapper its wrappers alone, since the generators decide by a field's outermost wrapper
+/// and recurse below it.
+private func shape(of type: Wire, empty: Set<String>) -> String {
+  var wrappers: [String] = []
+  var leaf = type
+  while true {
+    if case .optional(let inner) = leaf {
+      wrappers.append("?")
+      leaf = inner
+    } else if case .list(let inner) = leaf {
+      wrappers.append("[]")
+      leaf = inner
+    } else {
+      break
+    }
+  }
+  let outside = wrappers.joined()
+  if wrappers.count > 1 {
+    return outside + " of any type"
+  }
+  switch leaf {
+  case .string: return outside + "string"
+  case .bool: return outside + "bool"
+  case .int: return outside + "int"
+  case .int64: return outside + "int64"
+  case .double: return outside + "double"
+  case .time: return outside + "time"
+  case .structure(let name): return outside + (empty.contains(name) ? "empty struct" : "struct")
+  case .list, .optional: preconditionFailure("a wrapper is no leaf")
+  }
+}
+
+struct IntegrationTests {
+  /// The integration projects hold what generate and the test machinery write now. `APIGEN_UPDATE=1 swift test`
+  /// rewrites them.
+  @Test func theIntegrationProjectsHoldWhatTheModuleWritesNow() throws {
+    let (swift, kotlin) = (integrationSwift(), integrationKotlin())
+    let kotlinFile = try #require(kotlin.kotlin?.file)
+    let wire = try fixture()
+    let files = [
+      swift.swiftFile: try #require(try generate(swift, root: root)[swift.swiftFile]),
+      kotlinFile: try #require(try generate(kotlin, root: root)[kotlinFile]),
+      WireFixture.fixtureFile: wire.fixture,
+      WireFixture.swiftTestFile: wire.swiftTest,
+      WireFixture.kotlinTestFile: wire.kotlinTest(package: kotlinPackage),
+    ]
+    for (path, content) in files.sorted(by: { $0.key < $1.key }) {
+      let file = root.appending(path: path)
+      if ProcessInfo.processInfo.environment["APIGEN_UPDATE"] == "1" {
+        try Data(content.utf8).write(to: file)
+      }
+      // a missing file is stale too
+      let isHeld = (try? String(contentsOf: file, encoding: .utf8)) == content
+      #expect(isHeld, "\(path) is stale: APIGEN_UPDATE=1 swift test rewrites it")
+    }
+  }
+
+  @Test func everyTypesSampleSetsEachFieldToAValueOfItsOwn() throws {
+    let wire = try fixture()
+    #expect(wire.structures.count == 8)
+    for structure in wire.structures {
+      guard case .object(let sample) = wire.sample(of: structure) else {
+        Issue.record("\(structure.name)'s sample is no object")
+        continue
+      }
+      #expect(
+        sample.keys.sorted() == structure.fields.map(\.jsonName).sorted(), "\(structure.name)")
+      var seen: [String: String] = [:]
+      #expect(faults(of: .object(sample), path: structure.name, seen: &seen) == [])
+    }
+  }
+
+  /// The check above finds what it looks for.
+  @Test func aSharedValueAndAnEmptyListAreFaults() {
+    var seen: [String: String] = [:]
+    let sample = JSON.object([
+      "a": .integer(9_007_199_254_740_995), "b": .integer(9_007_199_254_740_995), "c": .list([]),
+    ])
+    #expect(
+      faults(of: sample, path: "T", seen: &seen) == [
+        "T.b has the value of T.a, 9007199254740995", "T.c is an empty list",
+      ])
+  }
+
+  @Test func aNumbersSampleIsOneALossyReaderWouldChange() {
+    let wire = WireFixture(structures: [])
+    for after in 0..<50 {
+      var n = after
+      guard case .integer(let whole) = wire.sample(.int64, path: "x", count: &n) else {
+        Issue.record("an Int64's sample is no integer")
+        return
+      }
+      #expect(Int64(Double(whole)) != whole, "the Int64 sample \(whole) survives a Double")
+      n = after
+      guard case .integer(let time) = wire.sample(.time, path: "x", count: &n) else {
+        Issue.record("a time's sample is no integer")
+        return
+      }
+      #expect(time % 1000 != 0, "the time sample \(time) is on a whole second")
+      n = after
+      guard case .double(let fraction) = wire.sample(.double, path: "x", count: &n) else {
+        Issue.record("a Double's sample is no double")
+        return
+      }
+      // a Float that reads it writes the shortest text of its own value, which must not be the sample's text
+      #expect(
+        String(Float(fraction)) != String(fraction),
+        "the Double sample \(fraction) is written so by a Float too")
+    }
+  }
+
+  /// Every shape generate takes, asked of the check generate uses, has a field of the integration types: a shape
+  /// added later with no fixture fails here, before an app reads it untested.
+  @Test func everyShapeGenerateTakesIsHeldByAnIntegrationType() throws {
+    let wire = try fixture()
+    let empty = Set(wire.structures.filter(\.fields.isEmpty).map(\.name))
+    let held = Set(wire.structures.flatMap(\.fields).map { shape(of: $0.type, empty: empty) })
+    let leaves = [
+      "String", "Bool", "Int", "Int64", "Double", "Date", "Note", "Extra", "Int8", "Int16", "Int32",
+      "UInt", "UInt64",
+      "Float", "Any", "[String: String]", "(Int, Int)", "Data", "URL", "Character", "Substring",
+      "Decimal",
+    ]
+    var taken: [String] = []
+    for leaf in leaves {
+      for type in [
+        leaf, leaf + "?", "[\(leaf)]", leaf + "??", "[\(leaf)]?", "[\(leaf)?]", "[[\(leaf)]]",
+      ] {
+        let probe = "import Foundation\nstruct Probe { var x: \(type) }"
+        guard let probed = try? structures(roots: ["Probe"], with: probe).last?.fields.first else {
+          continue
+        }
+        taken.append(type)
+        let wanted = shape(of: probed.type, empty: empty)
+        #expect(
+          held.contains(wanted),
+          "generate takes a field of type \(type), and no integration type holds a \(wanted)")
+      }
+    }
+    #expect(
+      taken == [
+        "String", "String?", "[String]", "String??", "[String]?", "[String?]", "[[String]]",
+        "Bool", "Bool?", "[Bool]", "Bool??", "[Bool]?", "[Bool?]", "[[Bool]]",
+        "Int", "Int?", "[Int]", "Int??", "[Int]?", "[Int?]", "[[Int]]",
+        "Int64", "Int64?", "[Int64]", "Int64??", "[Int64]?", "[Int64?]", "[[Int64]]",
+        "Double", "Double?", "[Double]", "Double??", "[Double]?", "[Double?]", "[[Double]]",
+        "Date?",
+        "Note", "Note?", "[Note]", "Note??", "[Note]?", "[Note?]", "[[Note]]",
+        "Extra", "Extra?", "[Extra]", "Extra??", "[Extra]?", "[Extra?]", "[[Extra]]",
+      ])
+    let config = integrationKotlin()
+    let fromMethods = try structures(roots: config.methods.flatMap { [$0.input, $0.output] })
+    let names = Set(wire.structures.map(\.name))
+    let isNestedTwoDeep = wire.structures.contains { outer in
+      outer.fields.contains { field in
+        field.type.structure.map {
+          wire.structure(named: $0).fields.contains { $0.type.structure != nil }
+        } ?? false
+      }
+    }
+    #expect(!empty.isEmpty, "no integration type is an empty struct")
+    #expect(isNestedTwoDeep, "no integration type holds a struct that holds a struct")
+    #expect(
+      wire.structures.flatMap(\.fields).contains { $0.jsonName != $0.name },
+      "no integration type gives a field another JSON name")
+    #expect(fromMethods.count < names.count, "no integration type is a root outside the methods")
+    let hasGet = integrationSwift().methods.contains { $0.isGet }
+    #expect(hasGet, "no integration method is a Get")
+  }
+
+  /// The apps' tests decide these, and a change of the machinery that drops one fails here.
+  @Test func theAppsTestsHoldTheirJudgments() throws {
+    let wire = try fixture()
+    let (swift, kotlin) = (wire.swiftTest, wire.kotlinTest(package: kotlinPackage))
+    for structure in wire.structures {
+      let name = structure.name
+      let text = WireFixture.swiftRawString(wire.sample(of: structure).compact)
+      #expect(
+        swift.contains(
+          "try #expect(roundTripped(API.\(name).self, \(text)) == \(text), \"\(name)\")\n"))
+      #expect(
+        swift.contains(
+          "try #expect(Set([decoded(API.\(name).self, json)]) == [API.\(name)()], \"\(name) from \\(json)\")\n"
+        ))
+      #expect(
+        kotlin.contains(
+          "assertEquals(\"\(name)\", sample(\"\(name)\"), roundTripped(\(name).serializer(), sample(\"\(name)\")))\n"
+        ))
+      #expect(kotlin.contains("decoded(\(name).serializer(), json))\n"))
+    }
+    for line in [
+      "try #expect(samples().count == 8)",
+      "        let url = URL(fileURLWithPath: #filePath)\n            "
+        + String(repeating: ".deletingLastPathComponent()", count: 5) + "\n",
+      "\nimport App\n",
+      ##"#"{"code":null,"message":null}"#"##,
+      #"let keys = [API.Note(): "none", API.Note(words: 1): "one"]"#,
+      "let made = API.Note(due: Date(timeIntervalSince1970: 1796976000.1234))",
+      ##"#expect(String(decoding: written, as: UTF8.self).contains(#""due":1796976000123"#))"##,
+      "#expect(try decoder.decode(API.Note.self, from: written).due == Date(timeIntervalSince1970: 1796976000.123))",
+      ##"#expect(try roundTripped(API.Note.self, #"{"due":71269749820}"#).contains(#""due":71269749820"#))"##,
+      "decoder.dateDecodingStrategy = .iso8601",
+      "encoder.dateEncodingStrategy = .iso8601",
+      ##"#expect(try !String(decoding: encoder.encode(API.Note()), as: UTF8.self).contains(#""due""#))"##,
+      "#expect(throws: EncodingError.self) { try encoder.encode(API.Note(due: Date(timeIntervalSince1970: .infinity))) }",
+      ##"for text in [#""tomorrow""#, #""1796976000123""#] {"##,
+    ] {
+      #expect(swift.contains(line), "APIWireTests.swift has no \(line)")
+    }
+    // a plain import sees only what is public, as an app sees a package's types
+    #expect(!swift.contains("@testable"))
+    for line in [
+      "assertEquals(8, samples.size)",
+      #"File("../../integration/wire.json")"#,
+      #"assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))"#,
+      #"assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))"#,
+      #"val keys = mapOf(Note() to "none", Note(words = 1L) to "one")"#,
+      "val made = Note(due = Instant.fromEpochSeconds(1796976000L, 123_400_000))",
+      #"assertEquals(JsonPrimitive(1796976000123L), written["due"])"#,
+      "assertEquals(Instant.fromEpochMilliseconds(1796976000123L), ApiJson.decodeFromJsonElement(Note.serializer(), written).due)",
+      #"for (text in listOf("\"tomorrow\"", "\"1796976000123\"", "1796976000123.5")) {"#,
+    ] {
+      #expect(kotlin.contains(line), "ApiWireTest.kt has no \(line)")
+    }
+    // the helpers find, decode and encode; every judgment is in a @Test function's body, where a failure names its type
+    for text in [swift, kotlin] {
+      let helpers = text.components(separatedBy: "@Test")[0]
+      #expect(!helpers.contains("#expect(") && !helpers.contains("assertEquals("))
+    }
+  }
+
+  /// The fixture's text: one value a line, two spaces a level, keys sorted, an empty object and list closed at once.
+  @Test func theFixtureIsWrittenOneValueALineWithItsKeysSorted() {
+    let value = JSON.object([
+      "b": .list([.integer(9_007_199_254_740_995), .double(1.0 / 3)]),
+      "a": .object(["x": .string("q\"\\"), "e": .object([:])]),
+      "c": .list([]), "d": .bool(true),
+    ])
+    let want = """
+      {
+        "a": {
+          "e": {},
+          "x": "q\\"\\\\"
+        },
+        "b": [
+          9007199254740995,
+          0.3333333333333333
+        ],
+        "c": [],
+        "d": true
+      }
+      """
+    #expect(value.indented() == want)
+    #expect(
+      value.compact
+        == #"{"a":{"e":{},"x":"q\"\\"},"b":[9007199254740995,0.3333333333333333],"c":[],"d":true}"#)
+  }
+
+  @Test func aSwiftRawStringOutlastsEveryQuoteAndHashInIt() {
+    #expect(WireFixture.swiftRawString("plain") == ##"#"plain"#"##)
+    #expect(WireFixture.swiftRawString(##"a"#b"##) == ###"##"a"#b"##"###)
+    #expect(WireFixture.swiftRawString(###"a"##b"#c"###) == ####"###"a"##b"#c"###"####)
+  }
+}

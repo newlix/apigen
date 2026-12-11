@@ -5,9 +5,9 @@ import Testing
 
 private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent()
-  .deletingLastPathComponent().deletingLastPathComponent()
+  .deletingLastPathComponent()
 
-private let fixtureDir = "swift/Tests/APIGenTests/Fixtures/"
+private let fixtureDir = "Tests/APIGenTests/Fixtures/"
 
 private let kotlinFile = "android/app/src/main/java/app/api/Api.generated.kt"
 
@@ -42,42 +42,99 @@ private func fields(of name: String, in kotlin: String) -> String {
 }
 
 struct GenerateTests {
-  /// The Go module's golden files hold the Swift and the Kotlin of the same types declared in Go. Apart from the
-  /// lines that name the generator and its source, the Swift module writes the same bytes from the schema, so the
-  /// apps' wire tests of those files (integration/, run by integration.sh) are its tests too.
-  @Test(arguments: [
-    (
-      false, "testdata/with-kotlin/ios/App/API.generated.swift",
-      "testdata/with-kotlin/" + kotlinFile
-    ),
-    (true, "integration/swift/Sources/App/API.generated.swift", ""),
-    (false, "", "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt"),
-  ])
-  func theGeneratedFilesAreTheGoModulesByteForByte(
-    isGet: Bool, swiftGolden: String, kotlinGolden: String
-  ) throws {
+  /// A method is a POST with its input unless it is a Get, which takes no input; the transport has `get` only when
+  /// a method is one.
+  @Test func aGetMethodHasAClientFunctionWithNoInput() throws {
     var config = withKotlin()
-    config.methods[1].isGet = isGet
-    if isGet {
-      config.kotlin = nil
+    config.kotlin = nil
+    let post = try #require(try generate(config, root: root)[config.swiftFile])
+    config.methods[1].isGet = true
+    let get = try #require(try generate(config, root: root)[config.swiftFile])
+    let listByPost =
+      "    public func listShelves(_ input: API.ListShelvesInput) async throws -> API.ListShelvesOutput {\n        try await call(\"ListShelves\", input)\n"
+    let listByGet =
+      "    public func listShelves() async throws -> API.ListShelvesOutput {\n        try await get(\"ListShelves\")\n"
+    let put =
+      "    public func putNote(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput {\n        try await call(\"PutNote\", input)\n"
+    let getRequirement =
+      "    func get<Output: Decodable & Sendable>(_ method: String) async throws -> Output\n"
+    let postOnly =
+      "/// Sends one call: POST path + method with the input as JSON. A refusal\n/// throws; the conforming client decides the error type.\npublic protocol APITransport: Sendable {\n"
+    #expect(post.contains(listByPost))
+    #expect(post.contains(put))
+    #expect(post.contains(postOnly))
+    #expect(!post.contains("func get<"))
+    #expect(get.contains(listByGet))
+    #expect(get.contains(put))
+    #expect(get.contains(getRequirement))
+    #expect(!get.contains(listByPost))
+    #expect(!get.contains(postOnly))
+    // with no Kotlin in the Config, the Swift file is all generate writes
+    #expect(try generate(config, root: root).keys.sorted() == [config.swiftFile])
+  }
+
+  /// A missing or null key reads as the type's zero value, spelled here for each type in both languages.
+  @Test func aMissingKeyReadsAsTheZeroValueOfItsType() throws {
+    var config = withKotlin()
+    config.methods = []
+    config.types = ["A"]
+    let schema = [
+      "A.swift": """
+      import Foundation
+      struct A {
+        var s: String; var b: Bool; var i: Int; var l: Int64; var d: Double; var t: Date?; var o: String?
+        var list: [Int]; var e: E; var n: N
+      }
+      struct E {}
+      struct N { var x: Int }
+      """
+    ]
+    let written = try generate(config, sources: schema)
+    let swift = try #require(written[config.swiftFile])
+    let kotlin = try #require(written[kotlinFile])
+    for line in [
+      "            s: String = \"\",\n", "            b: Bool = false,\n",
+      "            i: Int = 0,\n",
+      "            l: Int64 = 0,\n", "            d: Double = 0,\n",
+      "            t: Foundation.Date? = nil,\n",
+      "            o: String? = nil,\n", "            list: [Int] = [],\n",
+      "            e: E = .init(),\n",
+      "            n: N = .init()\n",
+      "            s: c.decodeIfPresent(String.self, forKey: .s) ?? \"\",\n",
+      "            b: c.decodeIfPresent(Bool.self, forKey: .b) ?? false,\n",
+      "            i: c.decodeIfPresent(Int.self, forKey: .i) ?? 0,\n",
+      "            l: c.decodeIfPresent(Int64.self, forKey: .l) ?? 0,\n",
+      "            d: c.decodeIfPresent(Double.self, forKey: .d) ?? 0,\n",
+      "            t: c.time(forKey: .t),\n",
+      "            o: c.decodeIfPresent(String.self, forKey: .o),\n",
+      "            list: c.decodeIfPresent([Int].self, forKey: .list) ?? [],\n",
+      "            e: c.decodeIfPresent(API.E.self, forKey: .e) ?? .init(),\n",
+      "            n: c.decodeIfPresent(API.N.self, forKey: .n) ?? .init()\n",
+    ] {
+      #expect(swift.contains(line), "the Swift file has no \(line)")
     }
-    let written = try generate(config, root: root)
-    #expect(written.count == (isGet ? 1 : 2))
-    for (file, golden) in [(config.swiftFile, swiftGolden), (kotlinFile, kotlinGolden)]
-    where !golden.isEmpty {
-      let ours = try #require(written[file])
-      let asGo =
-        ours
-        .replacing(
-          "// Code generated by apigen from \(fixtureDir).",
-          with: "// Code generated by `go run ./cmd/apigen` from api/."
-        )
-        .replacing(
-          "/// The wire types of \(fixtureDir). An app",
-          with: "/// The wire types of api/ (Go). An app")
-      #expect(asGo != ours)
-      #expect(
-        try asGo == String(contentsOf: root.appending(path: golden), encoding: .utf8), "\(golden)")
+    for line in [
+      "val s: String = \"\",\n", "val b: Boolean = false,\n", "val i: Long = 0L,\n",
+      "val l: Long = 0L,\n",
+      "val d: Double = 0.0,\n", "val t: kotlin.time.Instant? = null,\n", "val o: String? = null,\n",
+      "val list: List<Long> = emptyList(),\n", "val e: E = E,\n", "val n: N = N(),\n",
+    ] {
+      #expect(kotlin.contains(line), "the Kotlin file has no \(line)")
+    }
+  }
+
+  /// Each generated file opens by naming the generator, its source and where its wire format is tested.
+  @Test func everyGeneratedFileSaysWhereItsWireFormatIsTested() throws {
+    let header = """
+      // Code generated by apigen from \(fixtureDir). DO NOT EDIT.
+      // The wire format of these types (JSON names, defaults for missing keys, number precision, times) is tested
+      // in github.com/newlix/apigen on every shape it writes; a test of it here repeats that.
+
+      """
+    let written = try generate(withKotlin(), root: root)
+    #expect(written.count == 2)
+    for (path, text) in written {
+      #expect(text.hasPrefix(header), "\(path)")
     }
   }
 
@@ -91,6 +148,13 @@ struct GenerateTests {
         == "    @SerialName(\"code\") val code: String = \"\",\n    @SerialName(\"message\") val message: String = \"\",\n"
     )
     #expect(written.contains("@Serializable data object Extra\n"))
+    var config = withKotlin()
+    config.methods = []
+    config.types = ["ErrorBody", "Extra"]
+    let swift = try #require(try generate(config, root: root)[config.swiftFile])
+    for timeCode in ["func time(forKey", "encode(time:", "encode(to encoder", "Date"] {
+      #expect(!swift.contains(timeCode), "\(timeCode)")
+    }
   }
 
   /// A stored instance property is a field, whatever its access, its `let` or its observers, and by the name its

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Runs the wire tests of the module's own types in each language apigen writes: Go (go test), Swift
-# (integration/swift, swift test) and Kotlin (integration/kotlin, ./gradlew test), the last two on a copy in a
-# temporary folder. Each language prints "ran and passed", "FAILED" or "NOT RUN"; the exit is non-zero unless all
-# three ran and passed.
+# Runs the apps' wire tests of the module's own schema, each on a copy in a temporary folder: Swift (integration/swift,
+# swift test) here, where the servers' Linux runs it, and on the Mac given, where the apps' Foundation does; Kotlin
+# (integration/kotlin, ./gradlew test) here. Each prints "ran and passed", "FAILED" or "NOT RUN"; the exit is non-zero
+# unless every one ran and passed. Before them it runs the module's test that the projects hold what the module writes
+# now. It is run from Linux; on a Mac the Linux run is missing and nothing says so.
 #
-#   ./integration.sh [MAC]    MAC: the ssh host of a Mac that runs Swift, when this machine has no swift
+#   ./integration.sh [MAC]    MAC: the ssh host of a Mac that runs Swift
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")" && pwd)
@@ -22,30 +23,48 @@ result() { # language, what happened (passed, failed, not-run), what ran
 # the integration project of $1 with the fixture beside it, as the repository lays them out
 copy() { tar -C "$root" --exclude .build --exclude .gradle --exclude .kotlin --exclude build -cf - "integration/$1" integration/wire.json; }
 
-if out=$(cd "$root" && go test -count=1 ./... 2>&1); then
-  result go passed "$(tail -1 <<<"$out")"
-else
-  echo "$out"
-  result go failed "go test failed"
-fi
+# what one run of integration/swift printed, under the name of where it ran
+swift_result() { # name, output file, why nothing ran
+  # Swift Testing's last line; XCTest's "Executed 0 tests" alone would exit 0 too
+  if ran=$(grep -E 'Test run with 4 tests in 1 suite passed' "$2"); then
+    result "$1" passed "${ran#*✔ }"
+  elif [ -s "$2" ]; then
+    grep -E '✘|error:' "$2" | head -20
+    result "$1" failed "the 4 wire tests did not all run and pass"
+  else
+    result "$1" not-run "$3"
+  fi
+}
 
+PATH=$HOME/.local/share/swiftly/bin:$PATH
 out=$(mktemp)
-if command -v swift >/dev/null && [ "$(uname)" = Darwin ]; then
-  dir=$(mktemp -d)
-  copy swift | tar -C "$dir" -xf - && (cd "$dir/integration/swift" && swift test) >"$out" 2>&1
-  rm -rf "$dir"
-elif [ -n "$mac" ] && dir=$(ssh "$mac" 'command -v swift >/dev/null && mktemp -d'); then
-  copy swift | ssh "$mac" "tar -C '$dir' -xf - && cd '$dir/integration/swift' && swift test" >"$out" 2>&1
-  ssh "$mac" "rm -rf '$dir'"
-fi
-# Swift Testing's last line; XCTest's "Executed 0 tests" alone would exit 0 too
-if ran=$(grep -E 'Test run with 4 tests in 1 suite passed' "$out"); then
-  result swift passed "${ran#*✔ }"
-elif [ -s "$out" ]; then
-  grep -E '✘|error:' "$out" | head -20
-  result swift failed "the 4 wire tests did not all run and pass"
+if ! command -v swift >/dev/null; then
+  result generated not-run "no swift here"
+elif (cd "$root" && swift test --filter theIntegrationProjectsHoldWhatTheModuleWritesNow) >"$out" 2>&1 &&
+  grep -Eq 'Test run with 1 test in .* passed' "$out"; then
+  result generated passed "integration/ holds what the module writes now"
 else
-  result swift not-run "no swift here, and no Mac given that has it (./integration.sh <ssh host>)"
+  grep -E '✘|error:' "$out" | head -20
+  result generated failed "integration/ is stale, or the module's test of it did not run"
+fi
+: >"$out"
+if command -v swift >/dev/null; then
+  dir=$(mktemp -d)
+  if copy swift | tar -C "$dir" -xf -; then
+    (cd "$dir/integration/swift" && swift test) >"$out" 2>&1
+  else
+    echo "error: integration/swift could not be copied" >"$out"
+  fi
+  rm -rf "$dir"
+fi
+swift_result "swift ($(uname))" "$out" "no swift here"
+if [ "$(uname)" != Darwin ]; then
+  : >"$out"
+  if [ -n "$mac" ] && dir=$(ssh "$mac" 'command -v swift >/dev/null && mktemp -d'); then
+    copy swift | ssh "$mac" "tar -C '$dir' -xf - && cd '$dir/integration/swift' && swift test" >"$out" 2>&1
+    ssh "$mac" "rm -rf '$dir'"
+  fi
+  swift_result "swift (Darwin)" "$out" "no Mac given that has swift (./integration.sh <ssh host>)"
 fi
 rm -f "$out"
 

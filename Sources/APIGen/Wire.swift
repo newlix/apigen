@@ -6,7 +6,7 @@ indirect enum Wire: Equatable {
   case int
   case int64
   case double
-  /// A `Date?`: the milliseconds since 1970 on the wire, null for no time.
+  /// A `Date?`: the milliseconds since 1970 on the wire; no time is null or no key.
   case time
   case structure(String)
   case list(Wire)

@@ -125,7 +125,7 @@ func kotlinText(_ config: Config, package: String, structures: [Structure]) -> S
   return out
 }
 
-/// Reads and writes a time as the number the server writes; the null of no time is the nullable field's own. It reads
+/// Reads and writes a time as the number of milliseconds; no time is the nullable field's own null. It reads
 /// the JSON's own number: decodeLong takes a text of digits too.
 private let kotlinTimeSerializer = """
   /** A time as the server writes it: the milliseconds since 1970, the rest of a time dropped. */
