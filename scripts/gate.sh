@@ -13,8 +13,9 @@ trap '{ cat "$logs/$step.log" 2>/dev/null || true; echo "gate: failed at $step";
 run() {
   step=$1
   shift
+  SECONDS=0
   "$@" >"$logs/$step.log" 2>&1
-  echo "$step: ok"
+  echo "$step: ok (${SECONDS}s)"
 }
 
 # swift test exits 0 when no test ran; a step that ran none fails

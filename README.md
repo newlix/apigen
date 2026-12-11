@@ -32,8 +32,15 @@ let config = Config(
 try write(config, root: URL(fileURLWithPath: "."))
 ```
 
-A test of the repository holds the same `Config` and expects `try staleFiles(config, root:)` to be empty, so a
-generated file that differs from what the schema generates fails the build. The repository gets the API files alone,
+A test of the repository holds the same `Config` and fails while a generated file differs from what the schema
+generates. It binds the paths first, so its failure prints them:
+
+```swift
+let stale = try staleFiles(config, root: root)
+#expect(stale == [])
+```
+
+The repository gets the API files alone,
 no test and no fixture: the wire format is tested here, on this module's own schema holding every shape it writes, in
 both languages (see Tests), and each generated file's header says so.
 
@@ -90,4 +97,4 @@ scripts/gate.sh
 ```
 
 `scripts/gate.sh` is swift-format's lint with `.swift-format`, the build with every warning an error, and `swift test`;
-it prints `gate: ok`. `./integration.sh` runs the apps' wire tests (see Tests).
+it prints each step with its seconds, then `gate: ok`. `./integration.sh` runs the apps' wire tests (see Tests).

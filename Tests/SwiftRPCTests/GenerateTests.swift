@@ -570,6 +570,18 @@ struct GenerateTests {
     #expect(try staleFiles(config, root: folder) == [kotlinFile])
   }
 
+  @Test func aSchemaFileThatIsNotUTF8IsRefusedByItsPath() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(
+      path: "swift-rpc-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let sources = folder.appending(path: fixtureDir)
+    try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+    try Data([0xFF, 0xFE, 0x41]).write(to: sources.appending(path: "Bad.swift"))
+    #expect(throws: Refusal("\(fixtureDir)Bad.swift is not UTF-8 text")) {
+      _ = try generate(withKotlin(), root: folder)
+    }
+  }
+
   /// The Swift package is one folder of a repository and the Android app another: a path may leave root.
   @Test func aGeneratedFileMayBeOutsideRoot() throws {
     var config = withKotlin()

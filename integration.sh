@@ -3,7 +3,7 @@
 # swift test) here, where the servers' Linux runs it, and on the Mac given, where the apps' Foundation does; Kotlin
 # (integration/kotlin, ./gradlew test) here. Each prints "ran and passed", "FAILED" or "NOT RUN"; the exit is non-zero
 # unless every one ran and passed. Before them it runs the module's test that the projects hold what the module writes
-# now. It is run from Linux; on a Mac the Linux run is missing and nothing says so.
+# now. It is run from Linux: on a Mac the Linux run is NOT RUN.
 #
 #   ./integration.sh [MAC]    MAC: the ssh host of a Mac that runs Swift
 set -uo pipefail
@@ -14,11 +14,15 @@ failed=0
 
 result() { # language, what happened (passed, failed, not-run), what ran
   case $2 in
-    passed) echo "$1: ran and passed: $3" ;;
-    failed) echo "$1: FAILED: $3"; failed=1 ;;
+    passed) echo "$1: ran and passed: $3 (${SECONDS}s)" ;;
+    failed) echo "$1: FAILED: $3 (${SECONDS}s)"; failed=1 ;;
     *) echo "$1: NOT RUN: $3"; failed=1 ;;
   esac
+  SECONDS=0
 }
+
+# a failed run's lines that say why: each failing test, its message and values (↳), a compiler's error
+why() { grep -E '✘|↳|error:' "$1" | head -60; }
 
 # the integration project of $1 with the fixture beside it, as the repository lays them out
 copy() { tar -C "$root" --exclude .build --exclude .gradle --exclude .kotlin --exclude build -cf - "integration/$1" integration/wire.json; }
@@ -29,7 +33,7 @@ swift_result() { # name, output file, why nothing ran
   if ran=$(grep -E 'Test run with 4 tests in 1 suite passed' "$2"); then
     result "$1" passed "${ran#*✔ }"
   elif [ -s "$2" ]; then
-    grep -E '✘|error:' "$2" | head -20
+    why "$2"
     result "$1" failed "the 4 wire tests did not all run and pass"
   else
     result "$1" not-run "$3"
@@ -44,7 +48,7 @@ elif (cd "$root" && swift test --filter theIntegrationProjectsHoldWhatTheModuleW
   grep -Eq 'Test run with 1 test in .* passed' "$out"; then
   result generated passed "integration/ holds what the module writes now"
 else
-  grep -E '✘|error:' "$out" | head -20
+  why "$out"
   result generated failed "integration/ is stale, or the module's test of it did not run"
 fi
 : >"$out"
@@ -65,6 +69,8 @@ if [ "$(uname)" != Darwin ]; then
     ssh "$mac" "rm -rf '$dir'"
   fi
   swift_result "swift (Darwin)" "$out" "no Mac given that has swift (./integration.sh <ssh host>)"
+else
+  result "swift (Linux)" not-run "this is a Mac; run ./integration.sh <this Mac's ssh host> from Linux"
 fi
 rm -f "$out"
 
@@ -76,6 +82,8 @@ if command -v java >/dev/null; then
     result kotlin passed "4 tests ran, 0 failed"
   else
     grep -E 'FAILED|AssertionError|e: ' <<<"$out" | head -20
+    # what each failing test wanted and got is in the report alone
+    grep -ho '<failure message="[^"]*"' "$dir"/integration/kotlin/build/test-results/test/*.xml 2>/dev/null | head -20
     result kotlin failed "the 4 wire tests did not all run and pass"
   fi
   rm -rf "$dir"

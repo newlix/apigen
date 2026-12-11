@@ -112,7 +112,11 @@ private func schemaSources(under folder: URL, named name: String) throws -> [Str
   var sources: [String: String] = [:]
   for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path)
   where path.hasSuffix(".swift") {
-    sources[name + path] = try String(contentsOf: folder.appending(path: path), encoding: .utf8)
+    let data = try Data(contentsOf: folder.appending(path: path))
+    guard let text = String(data: data, encoding: .utf8) else {
+      throw Refusal("\(name + path) is not UTF-8 text")
+    }
+    sources[name + path] = text
   }
   return sources
 }
