@@ -2,7 +2,7 @@ import Foundation
 
 /// A Config that `checked` took. The schema's reader and the two writers take this and never a Config, so no
 /// schema is read and nothing is written for a Config that is refused.
-private struct CheckedConfig {
+struct CheckedConfig {
   let methods: [Method]
   let otherTypes: [String]
   let pathPrefix: String
@@ -25,7 +25,7 @@ struct Post {
 }
 
 /// The generated files by their paths, from the schema's sources given by their paths.
-private func generated(_ config: CheckedConfig, sources: [String: String]) throws(Refusal)
+func generated(_ config: CheckedConfig, sources: [String: String]) throws(Refusal)
   -> [String:
   String]
 {
@@ -69,7 +69,7 @@ func lowercasingFirst(_ name: String) -> String {
   name.prefix(1).lowercased() + name.dropFirst()
 }
 
-private func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
+func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
   var required = [("schemaFolder", config.schemaFolder), ("swiftFile", config.swiftFile)]
   if let kotlin = config.kotlin {
     required += [("kotlin.file", kotlin.file), ("kotlin.package", kotlin.package)]

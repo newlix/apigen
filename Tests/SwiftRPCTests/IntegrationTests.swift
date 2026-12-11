@@ -155,14 +155,15 @@ struct IntegrationTests {
     let wire = try fixture()
     #expect(wire.structures.count == 8)
     for structure in wire.structures {
-      guard case .object(let sample) = try wire.sample(of: structure) else {
-        Issue.record("\(structure.name)'s sample is no object")
+      let sample = try wire.sample(of: structure)
+      guard case .object(let fields) = sample else {
+        Issue.record("\(structure.name)'s sample is \(sample.compact), and a struct's is an object")
         continue
       }
       #expect(
-        sample.keys.sorted() == structure.fields.map(\.jsonName).sorted(), "\(structure.name)")
+        fields.keys.sorted() == structure.fields.map(\.jsonName).sorted(), "\(structure.name)")
       var seen: [String: String] = [:]
-      #expect(faults(of: .object(sample), path: structure.name, seen: &seen) == [])
+      #expect(faults(of: sample, path: structure.name, seen: &seen) == [])
     }
   }
 
@@ -182,21 +183,24 @@ struct IntegrationTests {
     let wire = WireFixture(structures: [])
     for after in 0..<50 {
       var n = after
-      guard case .integer(let whole) = try wire.sample(.value(.int64), path: "x", count: &n) else {
-        Issue.record("an Int64's sample is no integer")
+      let int64 = try wire.sample(.value(.int64), path: "x", count: &n)
+      guard case .integer(let whole) = int64 else {
+        Issue.record("an Int64's sample after \(after) is \(int64.compact), and it is an integer")
         return
       }
       #expect(Int64(Double(whole)) != whole, "the Int64 sample \(whole) survives a Double")
       n = after
-      guard case .integer(let time) = try wire.sample(.time, path: "x", count: &n) else {
-        Issue.record("a time's sample is no integer")
+      let milliseconds = try wire.sample(.time, path: "x", count: &n)
+      guard case .integer(let time) = milliseconds else {
+        Issue.record(
+          "a time's sample after \(after) is \(milliseconds.compact), and it is an integer")
         return
       }
       #expect(time % 1000 != 0, "the time sample \(time) is on a whole second")
       n = after
-      guard case .double(let fraction) = try wire.sample(.value(.double), path: "x", count: &n)
-      else {
-        Issue.record("a Double's sample is no double")
+      let double = try wire.sample(.value(.double), path: "x", count: &n)
+      guard case .double(let fraction) = double else {
+        Issue.record("a Double's sample after \(after) is \(double.compact), and it is a double")
         return
       }
       // a Float that reads it writes the shortest text of its own value, which must not be the sample's text
@@ -326,7 +330,10 @@ struct IntegrationTests {
     // the helpers find, decode and encode; every judgment is in a @Test function's body, where a failure names its type
     for text in [swift, kotlin] {
       let helpers = text.components(separatedBy: "@Test")[0]
-      #expect(!helpers.contains("#expect(") && !helpers.contains("assertEquals("))
+      #expect(!helpers.contains("#expect("), "a helper above the first @Test judges with #expect")
+      #expect(
+        !helpers.contains("assertEquals("),
+        "a helper above the first @Test judges with assertEquals")
     }
   }
 

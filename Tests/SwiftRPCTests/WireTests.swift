@@ -29,9 +29,10 @@ private final class UnqualifiedTypeNames: SyntaxVisitor {
 /// `enum API`, so these are: what the file declares at top level and the modules it imports; and every type name
 /// written unqualified inside `enum API` and inside the extensions of its structs, where a struct of that name
 /// would be found first. The other top-level extensions (of APITransport, of Foundation's containers) are not
-/// read: no struct of `enum API` is in scope there.
-private func swiftNames(in text: String) -> Set<String> {
+/// read: no struct of `enum API` is in scope there. Unread is each top-level declaration of a kind not read here.
+private func swiftNames(in text: String) -> (names: Set<String>, unread: [String]) {
   var names: Set<String> = []
+  var unread: [String] = []
   func addUnqualified(under node: some SyntaxProtocol) {
     let visitor = UnqualifiedTypeNames(viewMode: .sourceAccurate)
     visitor.walk(node)
@@ -51,12 +52,10 @@ private func swiftNames(in text: String) -> Set<String> {
         addUnqualified(under: added)
       }
     } else {
-      Issue.record(
-        "the Swift file has at top level `\(item.trimmedDescription.prefix(60))`, a kind of declaration swiftNames does not read: read its name there"
-      )
+      unread.append(String(item.trimmedDescription.prefix(60)))
     }
   }
-  return names
+  return (names, unread)
 }
 
 /// The names of the generated Kotlin file that a struct of the API could take, the structs being classes of the
@@ -102,10 +101,18 @@ struct WireTests {
         NamedType(name: $0, namedBy: "the integration schema")
       },
       sources: try schema(), schemaFolder: config.schemaFolder)
-    #expect(structures.contains(where: \.hasTime) && structures.contains(where: \.fields.isEmpty))
+    let hasTime = structures.contains(where: \.hasTime)
+    let hasEmptyStruct = structures.contains(where: \.fields.isEmpty)
+    #expect(hasTime, "no struct of the integration schema has a time")
+    #expect(hasEmptyStruct, "no struct of the integration schema has no fields")
     // a field named with a capital letter reads as a type where the files use it
     let schemaNames = Set(structures.map(\.name) + structures.flatMap(\.fields).map(\.name))
-    let used = swiftNames(in: swift).union(kotlinNames(in: kotlin)).subtracting(schemaNames)
+    let (swiftNames, unread) = swiftNames(in: swift)
+    #expect(
+      unread == [],
+      "the Swift file has these at top level, kinds of declaration swiftNames does not read: read their names there"
+    )
+    let used = swiftNames.union(kotlinNames(in: kotlin)).subtracting(schemaNames)
     #expect(
       used.subtracting(takenNames).sorted() == [],
       "the generated files use these names, and a struct of the API may take them: add each to takenNames in Wire.swift"

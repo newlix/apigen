@@ -808,6 +808,22 @@ struct GenerateTests {
     }
   }
 
+  @Test func aSchemaFolderThatIsAFileIsRefusedAsNoFolder() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(
+      path: "swift-rpc-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let schema = folder.appending(path: String(fixtureFolder.dropLast()))
+    let holder = schema.deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: holder, withIntermediateDirectories: true)
+    try Data("struct A {}".utf8).write(to: schema)
+    let refusal = #expect(throws: Refusal.self) {
+      _ = try generate(withKotlin(), root: folder)
+    }
+    #expect(
+      refusal?.description
+        == "swift-rpc: schemaFolder \(fixtureFolder) is no folder under \(holder.path)")
+  }
+
   /// Of several files that are not UTF-8 the first by its path is named, whatever order the file system lists them in.
   @Test func ofSeveralFilesThatAreNotUTF8TheFirstByItsPathIsNamed() throws {
     let folder = FileManager.default.temporaryDirectory.appending(
