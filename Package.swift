@@ -1,5 +1,4 @@
 // swift-tools-version: 6.2
-// swift-rpc: the Swift file and the Kotlin file of an API, from a schema of Swift structs.
 import PackageDescription
 
 let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]

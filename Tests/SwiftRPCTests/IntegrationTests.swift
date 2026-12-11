@@ -10,7 +10,6 @@ let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 private let schemaFolder = "Tests/SwiftRPCTests/Fixtures/"
 private let kotlinPackage = "app.api"
 
-/// The module's own schema for the Kotlin project, every method a POST.
 func integrationKotlin() -> Config {
   Config(
     methods: [
@@ -23,11 +22,9 @@ func integrationKotlin() -> Config {
       file: "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt", package: kotlinPackage))
 }
 
-/// The same for the Swift project, with a get method, which Kotlin has none of.
 private func integrationSwift() -> Config {
   var config = integrationKotlin()
   config.methods[1] = .get(name: "ListShelves", output: "ListShelvesOutput")
-  // the fixture samples every type of the Kotlin project, and a get names no input
   config.otherTypes.append("ListShelvesInput")
   config.kotlin = nil
   return config
@@ -65,8 +62,6 @@ private func fixture() throws -> WireFixture {
     ))
 }
 
-/// A value two fields share, or an empty list, in one sample. A number is told by its text, as a lossy reader would
-/// not tell it: 2^53+3 and 2^53+5 are one Double.
 private func faults(of value: JSON, path: String, seen: inout [String: String]) -> [String] {
   switch value {
   case .bool: return []
@@ -88,9 +83,6 @@ private func faults(of value: JSON, path: String, seen: inout [String: String]) 
   }
 }
 
-/// The shape a fixture must hold for a field type: its wrappers and leaf, a struct with no fields apart (Kotlin's
-/// data object), and past one wrapper its wrappers alone, since the generators decide by a field's outermost wrapper
-/// and recurse below it.
 private func shape(of type: FieldType, empty: Set<String>) throws -> String {
   var wrappers: [String] = []
   var leaf: Wire
@@ -127,8 +119,6 @@ private func shape(of type: FieldType, empty: Set<String>) throws -> String {
 }
 
 struct IntegrationTests {
-  /// The integration projects hold what generate and the test machinery write now. `SWIFTRPC_UPDATE=1 swift test`
-  /// rewrites them.
   @Test func theIntegrationProjectsHoldWhatTheModuleWritesNow() throws {
     let (swift, kotlin) = (integrationSwift(), integrationKotlin())
     let kotlinFile = try #require(kotlin.kotlin?.file)
@@ -145,7 +135,6 @@ struct IntegrationTests {
       if ProcessInfo.processInfo.environment["SWIFTRPC_UPDATE"] == "1" {
         try Data(content.utf8).write(to: file)
       }
-      // a missing file is stale too
       let isHeld = (try? String(contentsOf: file, encoding: .utf8)) == content
       #expect(isHeld, "\(path) is stale: SWIFTRPC_UPDATE=1 swift test rewrites it")
     }
@@ -167,7 +156,6 @@ struct IntegrationTests {
     }
   }
 
-  /// The check above finds what it looks for.
   @Test func aSharedValueAndAnEmptyListAreFaults() {
     var seen: [String: String] = [:]
     let sample = JSON.object([
@@ -203,15 +191,12 @@ struct IntegrationTests {
         Issue.record("a Double's sample after \(after) is \(double.compact), and it is a double")
         return
       }
-      // a Float that reads it writes the shortest text of its own value, which must not be the sample's text
       #expect(
         String(Float(fraction)) != String(fraction),
         "the Double sample \(fraction) is written so by a Float too")
     }
   }
 
-  /// Every shape generate takes, asked of the check generate uses, has a field of the integration types: a shape
-  /// added later with no fixture fails here, before an app reads it untested.
   @Test func everyShapeGenerateTakesIsHeldByAnIntegrationType() throws {
     let wire = try fixture()
     let empty = Set(wire.structures.filter(\.fields.isEmpty).map(\.name))
@@ -273,7 +258,6 @@ struct IntegrationTests {
     #expect(hasGet, "no integration method is a get")
   }
 
-  /// The apps' tests decide these, and a change of the machinery that drops one fails here.
   @Test func theAppsTestsHoldTheirJudgments() throws {
     let wire = try fixture()
     let (swift, kotlin) = (try wire.swiftTest(), try wire.kotlinTest(package: kotlinPackage))
@@ -312,7 +296,6 @@ struct IntegrationTests {
     ] {
       #expect(swift.contains(line), "APIWireTests.swift has no \(line)")
     }
-    // a plain import sees only what is public, as an app sees a package's types
     #expect(!swift.contains("@testable"))
     for line in [
       "assertEquals(8, samples.size)",
@@ -327,7 +310,6 @@ struct IntegrationTests {
     ] {
       #expect(kotlin.contains(line), "ApiWireTest.kt has no \(line)")
     }
-    // the helpers find, decode and encode; every judgment is in a @Test function's body, where a failure names its type
     for text in [swift, kotlin] {
       let helpers = text.components(separatedBy: "@Test")[0]
       #expect(!helpers.contains("#expect("), "a helper above the first @Test judges with #expect")
@@ -337,9 +319,7 @@ struct IntegrationTests {
     }
   }
 
-  /// integration.sh tells a run that passed by the number of tests in each app's test file, the one suite of the
-  /// Swift one and the name of the Kotlin class's report, all of which WireFixture decides.
-  /// With SWIFTRPC_UPDATE exported a gate run would rewrite a stale integration/ and pass.
+  /// With SWIFTRPC_UPDATE exported, a gate run would rewrite a stale integration/ and pass.
   @Test(arguments: ["scripts/gate.sh", "integration.sh"])
   func theGatesScriptsRunSwiftTestWithTheUpdateVariableUnset(path: String) throws {
     let script = try String(contentsOf: root.appending(path: path), encoding: .utf8)
@@ -383,7 +363,6 @@ struct IntegrationTests {
     )
   }
 
-  /// The fixture's text: one value a line, two spaces a level, keys sorted, an empty object and list closed at once.
   @Test func theFixtureIsWrittenOneValueALineWithItsKeysSorted() {
     let value = JSON.object([
       "b": .list([.integer(9_007_199_254_740_995), .double(1.0 / 3)]),

@@ -1,22 +1,17 @@
 import SwiftParser
 import SwiftSyntax
 
-/// The field's name as Swift writes it: between backticks where the schema wrote it so.
 private func escapedName(_ field: Field) -> String {
   field.isEscaped ? "`\(field.name)`" : field.name
 }
 
-/// A field's type inside `enum API`.
 private func swiftType(_ type: FieldType) -> String {
   switch type {
-  // Foundation's, whatever the API names a type of its own
   case .time: "Foundation.Date?"
   case .value(let value): swiftType(value)
   }
 }
 
-/// A type that is no time inside `enum API`; with the prefix "API." where code outside it names the type (the
-/// init(from:) extensions): every struct, at any depth, is API.X there.
 private func swiftType(_ type: Wire, structPrefix: String = "") -> String {
   switch type {
   case .string: "String"
@@ -30,7 +25,6 @@ private func swiftType(_ type: Wire, structPrefix: String = "") -> String {
   }
 }
 
-/// What a missing or null key reads as: a field the server dropped keeps its zero value in an installed app.
 private func swiftDefault(_ type: FieldType) -> String {
   switch type {
   case .value(.string): "\"\""
@@ -97,7 +91,6 @@ func swiftText(
   return out
 }
 
-/// The struct's init(from:), and for a struct with a time its encode(to:), in an extension outside `enum API`.
 private func coding(of structure: Structure) -> String {
   var out = "extension API.\(structure.name) {\n"
   out += "    /// A missing or null key reads as the field's zero value.\n"
@@ -144,8 +137,6 @@ private func coding(of structure: Structure) -> String {
   return out + "}\n\n"
 }
 
-/// Reads and writes a time as the number of milliseconds since 1970, whatever date strategy the app's JSONDecoder and
-/// JSONEncoder have. Writing rounds: a Date holds seconds as a Double, and the nearest millisecond is the one read.
 private let swiftTimeCoding = #"""
   private extension KeyedDecodingContainer {
       /// A time as the server writes it, the milliseconds since 1970; a missing
@@ -171,13 +162,10 @@ private let swiftTimeCoding = #"""
 
   """#
 
-/// A method's function name as Swift writes it: between backticks when Swift's parser refuses it bare, as it does a
-/// reserved word. (A field's name comes from the schema, where the parser already required them.)
 private func swiftName(_ name: String) -> String {
   Parser.parse(source: "func \(name)() {}").hasError ? "`\(name)`" : name
 }
 
-/// The protocol the app's client conforms to, and one client function per method.
 private func transport(methods: [Method]) -> String {
   let hasGet = methods.contains {
     if case .get = $0 { true } else { false }

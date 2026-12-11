@@ -22,7 +22,6 @@ struct DeclarationsTests {
     #expect(found.structs.map(\.name) == ["Note"])
   }
 
-  /// Nothing compiles the schema, so a getter beside an observer can arrive: the getter decides.
   @Test func aPropertyWithAGetterIsComputedWhateverObserverStandsBesideIt() throws {
     let source = "struct A { var a: Int { get { 1 } didSet {} } }"
     let declared = try #require(try declarations(in: source, file: "A.swift").structs.first)

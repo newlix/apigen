@@ -2,7 +2,6 @@ import Testing
 
 @testable import SwiftRPC
 
-/// A Config whose every rule holds, for a test to break one rule of.
 private func config() -> Config {
   Config(
     methods: [.post(name: "PutNote", input: "Note", output: "Note")], otherTypes: [],
@@ -13,7 +12,6 @@ private func config() -> Config {
 private let packageRule =
   "is not names joined by dots (app.api), each a letter then letters, digits and _, and no word Kotlin reserves"
 
-/// The rules of a Config, asked of `checked` and `generated` with values alone: no file is read.
 struct ConfigTests {
   @Test(arguments: ["app..api", ".app", "app."])
   func aPackageWithNoNameBeforeOrAfterADotIsRefused(package: String) {
@@ -77,7 +75,6 @@ struct ConfigTests {
       written.keys.sorted() == ["Sources/API/API.generated.swift", "android/Api.generated.kt"])
   }
 
-  /// A post's input and output reach the Kotlin writer as the Config names them.
   @Test func theKotlinTargetHoldsEachPostWithItsInputAndOutput() throws {
     var config = config()
     config.methods = [

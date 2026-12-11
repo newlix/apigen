@@ -1,8 +1,5 @@
 import Foundation
 
-// The module's own schema: its fields hold every shape generate takes (IntegrationTests checks that). The tests read
-// this file as the generator's source, and the integration projects hold what generate writes from it.
-
 struct Note {
   var id: String
   var body: String

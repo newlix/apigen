@@ -1,6 +1,6 @@
 private func kotlinType(_ type: FieldType) -> String {
   switch type {
-  // in full, whatever the API names a type of its own
+  // in full: a struct of the API may be named Instant
   case .time: "kotlin.time.Instant?"
   case .value(let value): kotlinType(value)
   }
@@ -20,8 +20,6 @@ private func kotlinType(_ type: Wire) -> String {
   }
 }
 
-/// What a missing or null key reads as: a field the server dropped keeps its zero value in an installed app. A
-/// struct with no fields is a Kotlin object, named with no call.
 func kotlinDefault(_ type: FieldType, emptyStructures: Set<String>) -> String {
   switch type {
   case .value(.string): "\"\""
@@ -34,7 +32,6 @@ func kotlinDefault(_ type: FieldType, emptyStructures: Set<String>) -> String {
   }
 }
 
-/// A Swift name as Kotlin writes it: one of Kotlin's hard keywords goes between backticks.
 private func kotlinName(_ name: String) -> String {
   kotlinKeywords.contains(name) ? "`\(name)`" : name
 }
@@ -139,8 +136,7 @@ func kotlinText(
   return out
 }
 
-/// Reads and writes a time as the number of milliseconds; no time is the nullable field's own null. It reads
-/// the JSON's own number: decodeLong takes a text of digits too.
+/// It reads the JSON element, not decodeLong, which takes a text of digits too.
 private let kotlinTimeSerializer = """
   /** A time as the server writes it: the milliseconds since 1970, the rest of a time dropped. */
   object ApiTimeSerializer : KSerializer<kotlin.time.Instant> {

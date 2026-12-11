@@ -6,7 +6,6 @@ private func field(_ name: String, _ type: FieldType) -> Field {
   Field(name: name, isEscaped: false, jsonName: name, type: type)
 }
 
-/// The two writers, given structures as values: no schema is read.
 struct WritersTests {
   @Test func initFromDecoderNamesAStructWithAPIUnderEveryListAndOptional() {
     let holder = Structure(

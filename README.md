@@ -1,5 +1,7 @@
 # swift-rpc
 
+Agents write this project entirely, and it is fully optimized for agent vibe coding, debugging, and RSI.
+
 Writes both sides' code of an API from one schema: the Swift file a Swift server and its Swift apps compile, and, when
 asked, the Kotlin file of an Android app. Each holds the API's types with their JSON names and one client function per
 method. A missing or null key reads as the field's zero value, so a server can drop a field without breaking an app
@@ -112,6 +114,7 @@ A field is written `var name: Type`, where the type is `String`, `Bool`, `Int`, 
 bits on every server and phone these run on), `Double`, `Date?`, `T?`, `[T]` or a struct of the schema, found by its
 own name wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else,
 and its `CodingKeys` holds cases alone, one for each field.
+
 What `generate`, `write` and `staleFiles` cannot write they refuse by throwing a `Refusal`. One about the schema opens
 with its file and line and names the type, the field and the way to write it; one about the `Config` names its value:
 
@@ -143,6 +146,7 @@ while a file under `integration/` is stale, and `SWIFTRPC_UPDATE=1 swift test` r
 
 `./integration.sh <mac-ssh-host>`, from Linux, runs these and prints each as ran and passed, FAILED or NOT RUN, with
 what a failing test wanted and got:
+- generated: the module's test that `integration/` holds what the module writes now;
 - Swift: `swift test` in `integration/swift`, on Linux and on the Mac given: every type decodes its sample and
   encodes it back digit for digit, reads a missing, null or unknown key as its zero values, is built by its
   memberwise init with no argument and with one (an `Int`) as distinct dictionary keys, and writes a time the app made
@@ -158,6 +162,5 @@ scripts/gate.sh <mac-ssh-host>
 ```
 
 swift-format's lint with `.swift-format`, no `@testable` in `Tests/AcceptanceTests`, the build with every warning
-an error, `swift test`, and
-`./integration.sh`; it prints each step with its seconds, then `gate: ok`. Both scripts run `swift test` with
-`SWIFTRPC_UPDATE` unset: they check `integration/` and never rewrite it.
+an error, `swift test`, and `./integration.sh`; it prints each step with its seconds, then `gate: ok`. Both scripts
+run `swift test` with `SWIFTRPC_UPDATE` unset: they check `integration/` and never rewrite it.

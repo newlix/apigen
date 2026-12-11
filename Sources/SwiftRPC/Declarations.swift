@@ -2,15 +2,12 @@ import SwiftParser
 import SwiftParserDiagnostics
 import SwiftSyntax
 
-/// A struct as its source declares it, before any of it is judged.
 struct StructDeclaration {
   let name: String
   let file: String
   let line: Int
   var properties: [Property] = []
-  /// The cases of its CodingKeys, nil when it declares none: then each property's name is its JSON name.
   var codingKeys: [KeyCase]?
-  /// What its declaration holds that makes its JSON other than its `var` properties'.
   var problems: [Problem] = []
 }
 
@@ -19,31 +16,22 @@ struct Problem {
   let text: String
 }
 
-/// A property a struct declares, whatever it is written with.
 struct Property {
   let name: String
   let line: Int
-  /// Whether the source writes the name between backticks, as a Swift keyword must be.
   let isEscaped: Bool
-  /// nil when no type is written after the property's own name (`var count = 0`, the `a` of `var a, b: Int`).
   let type: WrittenType?
-  /// What it is written as, for a refusal's words.
   let typeText: String
   let attributes: [String]
 }
 
-/// One case of a struct's CodingKeys.
 struct KeyCase {
   let name: String
-  /// nil when the case's raw value is not one plain string.
   let jsonName: String?
-  /// The raw value as the source writes it, for a refusal's words.
   let rawText: String
   let line: Int
 }
 
-/// A property's type as it is written. Syntax names no declaration, so a name is only a name until the structs of
-/// every source are known.
 indirect enum WrittenType: Equatable {
   case string
   case bool
@@ -54,7 +42,6 @@ indirect enum WrittenType: Equatable {
   case named(String)
   case list(WrittenType)
   case optional(WrittenType)
-  /// Any other spelling.
   case other
 
   init(_ type: TypeSyntax) {
@@ -84,8 +71,6 @@ indirect enum WrittenType: Equatable {
   }
 }
 
-/// What one source declares: every struct at any depth, in the order it declares them, and where it extends a type,
-/// by the type's name.
 struct Declarations {
   var structs: [StructDeclaration] = []
   var extensions: [Extension] = []
@@ -137,7 +122,6 @@ private final class Collector: SyntaxVisitor {
   }
 
   override func visit(_ node: ExtensionDeclSyntax) -> SyntaxVisitorContinueKind {
-    // `extension Scope.Note` extends Note, as a nested struct is found by its own name
     let name =
       node.extendedType.trimmedDescription.split(separator: ".").last.map(String.init) ?? ""
     found.extensions.append(Extension(name: name, file: file, line: line(of: node)))
@@ -148,8 +132,6 @@ private final class Collector: SyntaxVisitor {
     node.startLocation(converter: lines).line
   }
 
-  /// A schema struct holds `var` properties, a CodingKeys enum and nested structs; any other member is a problem,
-  /// as nothing compiles the schema and the generated type would not have it.
   private func read(_ member: DeclSyntax, into declared: inout StructDeclaration) {
     let name = declared.name
     func problem(_ text: String) {
@@ -180,7 +162,6 @@ private final class Collector: SyntaxVisitor {
     }
   }
 
-  /// A member that is no field, in a refusal's words.
   private func description(of member: DeclSyntax) -> String {
     if member.is(IfConfigDeclSyntax.self) {
       "members under #if"
@@ -234,7 +215,6 @@ private final class Collector: SyntaxVisitor {
     }
   }
 
-  /// willSet and didSet alone leave a property stored; a getter makes it computed.
   private func isObservers(_ accessors: AccessorBlockSyntax.Accessors) -> Bool {
     switch accessors {
     case .getter: false
@@ -246,8 +226,6 @@ private final class Collector: SyntaxVisitor {
     }
   }
 
-  /// The cases of a CodingKeys enum. Anything else it holds is a problem of the struct, as its JSON names would
-  /// not be what its cases say.
   private func cases(of keys: EnumDeclSyntax, into declared: inout StructDeclaration) -> [KeyCase] {
     let enumName = "\(declared.name)'s CodingKeys"
     var cases: [KeyCase] = []
@@ -286,7 +264,6 @@ private final class Collector: SyntaxVisitor {
   private let keysRule =
     "a CodingKeys enum holds cases alone, each written case name or case name = \"json_name\""
 
-  /// The text of a string literal of one segment with no interpolation and no escape, else nil.
   private func plainString(_ expression: ExprSyntax) -> String? {
     guard let literal = expression.as(StringLiteralExprSyntax.self), literal.segments.count == 1,
       let segment = literal.segments.first?.as(StringSegmentSyntax.self),

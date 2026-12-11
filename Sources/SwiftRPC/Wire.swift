@@ -1,12 +1,8 @@
-/// What a field's type is to the apps. The generator switches on it and names each case, so the compiler asks about
-/// a case added later.
+/// Every switch over it names each case, with no default, so the compiler asks about a case added later.
 enum FieldType: Equatable {
-  /// A `Date?`: the milliseconds since 1970 on the wire; no time is null or no key. A time is a whole field's type:
-  /// a list of times or an optional one cannot be built.
   case time
   case value(Wire)
 
-  /// The struct the type holds through optionals alone, which Swift stores inside the holder.
   var structureOutsideLists: String? {
     switch self {
     case .time: nil
@@ -14,7 +10,6 @@ enum FieldType: Equatable {
     }
   }
 
-  /// The struct a field holds under its lists and optionals, if it holds one.
   var structure: String? {
     switch self {
     case .time: nil
@@ -23,7 +18,6 @@ enum FieldType: Equatable {
   }
 }
 
-/// A field's type that is no time, and each type inside its lists and optionals.
 indirect enum Wire: Equatable {
   case string
   case bool
@@ -34,7 +28,6 @@ indirect enum Wire: Equatable {
   case list(Wire)
   case optional(Wire)
 
-  /// The struct the type holds through optionals alone, which Swift stores inside the holder.
   var structureOutsideLists: String? {
     switch self {
     case .structure(let name): name
@@ -43,7 +36,6 @@ indirect enum Wire: Equatable {
     }
   }
 
-  /// The struct the type holds under its lists and optionals, if it holds one.
   var structure: String? {
     switch self {
     case .structure(let name): name
@@ -54,9 +46,7 @@ indirect enum Wire: Equatable {
 }
 
 struct Field: Equatable {
-  /// The apps' property name, the schema property's own.
   let name: String
-  /// Whether the schema writes the name between backticks, as Swift must for a keyword.
   let isEscaped: Bool
   let jsonName: String
   let type: FieldType
@@ -69,27 +59,20 @@ struct Structure: Equatable {
   var hasTime: Bool { fields.contains { $0.type == .time } }
 }
 
-/// The names a struct of the API cannot take: the types a field's type is read as, and what the generated files
-/// declare or name without its module or package. WireTests reads the names out of the generated files and fails
-/// while one of them is not here.
 let takenNames: Set<String> = [
-  // the Swift file
   "String", "Bool", "Int", "Int64", "Double", "Date", "API", "APITransport", "CodingKeys",
   "CodingKey", "Decoder", "Encoder", "Codable", "Hashable", "Sendable", "Foundation", "Type",
   "Protocol",
-  // the Kotlin file
   "Boolean", "Long", "List", "Json", "KSerializer", "SerialName", "Serializable",
   "SerialDescriptor", "PrimitiveSerialDescriptor", "PrimitiveKind", "JsonDecoder", "ApiJson",
   "ApiTimeSerializer", "ApiTransport", "API_PATH_PREFIX",
 ]
 
-/// A type the Config names, with the Config's own words for where: "the method PutNote's input".
 struct NamedType {
   let name: String
   let namedBy: String
 }
 
-/// Every struct reachable from the roots, each after the structs it holds, so the generated file reads leaves first.
 func structures(named: [NamedType], sources: [(file: String, text: String)], schemaFolder: String)
   throws(Refusal)
   -> [Structure]
@@ -120,7 +103,6 @@ func structures(named: [NamedType], sources: [(file: String, text: String)], sch
   return walk.found
 }
 
-/// The first struct that holds itself through fields and optionals alone, with the structs on the way back to it.
 private func cycle(in structures: [Structure]) -> [String]? {
   var held: [String: [String]] = [:]
   for structure in structures {
@@ -153,13 +135,10 @@ private func cycle(in structures: [Structure]) -> [String]? {
 private struct Walk {
   let schemaFolder: String
   var declared: [String: [StructDeclaration]] = [:]
-  /// The first extension of each name.
   var extensions: [String: Extension] = [:]
   var seen: Set<String> = []
   var found: [Structure] = []
 
-  /// The one struct of the name, nil when the sources declare none. Two of one name are refused when the API reaches
-  /// the name, as the apps name each type once.
   func declaration(named name: String) throws(Refusal) -> StructDeclaration? {
     guard let all = declared[name], let first = all.first else { return nil }
     if all.count > 1 {
@@ -229,7 +208,6 @@ private struct Walk {
     found.append(Structure(name: name, fields: fields))
   }
 
-  /// The line that gives the property its JSON name: its case in CodingKeys, else its own.
   private func keyLine(of property: Property, in declaration: StructDeclaration) -> Int {
     declaration.codingKeys?.first { $0.name == property.name }?.line ?? property.line
   }
@@ -285,7 +263,6 @@ private struct Walk {
           isTop: true, isInList: false)))
   }
 
-  /// Where in a field's type a conversion stands, for a refusal's words.
   private struct Place {
     let file: String
     let line: Int
@@ -320,7 +297,6 @@ private struct Walk {
     case .other:
       throw refusal(", which the apps cannot read; \(typeRule)")
     case .date:
-      // a field's own Date? is a time, returned before this; a Date anywhere else is none
       if place.isTop {
         throw refusal("; a time is a field of type Date?, nil for no time")
       }

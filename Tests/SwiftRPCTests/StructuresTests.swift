@@ -4,7 +4,6 @@ import Testing
 
 private let file = "Schema/A.swift"
 
-/// The structs the walk finds from the root A in one source, given as text: no file is read.
 private func structures(in source: String) throws(Refusal) -> [Structure] {
   try structures(
     named: [NamedType(name: "A", namedBy: "a test")], sources: [(file, source)],
@@ -36,7 +35,6 @@ struct StructuresTests {
   }
 
   @Test func aCycleIsNamedWithoutTheStructsThatLeadToIt() {
-    // X is found first, held in a list, and holds A, which holds itself
     let source = "struct X { var a: A? }\nstruct A { var all: [X]; var next: A? }"
     #expect(
       throws: Refusal(
@@ -80,7 +78,6 @@ struct StructuresTests {
     }
   }
 
-  /// A raw string literal holds a quote with no backslash.
   @Test func aJSONNameWithAQuoteIsRefused() {
     let source =
       "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey { case a = #\"a\"b\"# }\n}"

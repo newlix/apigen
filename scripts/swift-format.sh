@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# swift-format over the module's Swift files, with the repo's .swift-format: `lint` (the gate) or `format` (rewrites
-# in place). The integration projects' files are generated, and are not formatted.
 set -euo pipefail
 usage="usage: scripts/swift-format.sh lint|format"
 [ $# -eq 1 ] || { echo "$usage" >&2; exit 2; }
