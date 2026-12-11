@@ -112,7 +112,7 @@ The generated client functions call `APITransport.post` (and `get`), which the a
 
 A field is written `var name: Type`, where the type is `String`, `Bool`, `Int`, `Int64` (Kotlin `Long` for both; 64
 bits on every server and phone these run on), `Double`, `Date?`, `T?`, `[T]` or a struct of the schema, found by its
-own name wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else,
+own name, which begins with a capital letter, wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else,
 and its `CodingKeys` holds cases alone, one for each field.
 
 What `generate`, `write` and `staleFiles` cannot write they refuse by throwing a `Refusal`. One about the schema opens

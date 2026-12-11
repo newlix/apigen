@@ -172,6 +172,11 @@ private struct Walk {
         "a struct of the API is named \(name), a name the generated files use; give it another name",
         file: file, line: declaration.line)
     }
+    if name.first.map({ $0.isASCII && $0.isUppercase }) != true {
+      throw Refusal(
+        "a struct of the API is named \(name); a struct's name begins with a capital letter, as no name the generated files write beside it does",
+        file: file, line: declaration.line)
+    }
     if let problem = declaration.problems.first {
       throw Refusal(problem.text, file: file, line: problem.line)
     }

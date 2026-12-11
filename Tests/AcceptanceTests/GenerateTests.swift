@@ -553,6 +553,10 @@ struct GenerateTests {
       "struct A { var prefix: API_PATH_PREFIX }\nstruct API_PATH_PREFIX {}",
       "swift-rpc: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named API_PATH_PREFIX, a name the generated files use; give it another name"
     ),
+    (
+      "struct A { var prefix: pathPrefix }\nstruct pathPrefix {}",
+      "swift-rpc: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named pathPrefix; a struct's name begins with a capital letter, as no name the generated files write beside it does"
+    ),
   ])
   func generateRefusesWhatTheAppsCannotRead(source: String, want: String) {
     #expect(kotlin(roots: ["A"], ["Wire/A.swift": source]) == want)
