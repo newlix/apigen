@@ -84,9 +84,9 @@ class ApiWireTest {
   }
 
   /**
-   * A time the app made, finer than a millisecond, is written as its milliseconds since 1970 and
-   * read back as that millisecond; a text, of digits too, and a number with a fraction are refused,
-   * not read as none.
+   * A time the app made, finer than a millisecond, is written as the nearest millisecond since 1970,
+   * as Swift writes it, and read back as that millisecond; a text, of digits too, and a number with a
+   * fraction are refused, not read as none.
    */
   @Test
   fun aTimeIsWrittenToTheMillisecondAndATextIsRefused() {
@@ -94,6 +94,12 @@ class ApiWireTest {
     val written = ApiJson.encodeToJsonElement(Note.serializer(), made).jsonObject
     assertEquals(JsonPrimitive(1796976000123L), written["due"])
     assertEquals(Instant.fromEpochMilliseconds(1796976000123L), ApiJson.decodeFromJsonElement(Note.serializer(), written).due)
+    for ((nanoseconds, milliseconds) in listOf(123_500_000 to 1796976000124L, 999_600_000 to 1796976001000L)) {
+      val pastTheHalf = Note(due = Instant.fromEpochSeconds(1796976000L, nanoseconds))
+      assertEquals(
+          JsonPrimitive(milliseconds),
+          ApiJson.encodeToJsonElement(Note.serializer(), pastTheHalf).jsonObject["due"])
+    }
     for (text in listOf("\"tomorrow\"", "\"1796976000123\"", "1796976000123.5")) {
       assertThrows(text, IllegalArgumentException::class.java) { decoded(Note.serializer(), "{\"due\":$text}") }
     }

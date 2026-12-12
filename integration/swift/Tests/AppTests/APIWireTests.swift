@@ -80,8 +80,8 @@ struct APIWireTests {
         #expect(keys[API.Note()] == "none")
     }
 
-    /// A time the app made, finer than a millisecond, is written as its
-    /// milliseconds since 1970 and read back as that millisecond, by coders
+    /// A time the app made, finer than a millisecond, is written as the
+    /// nearest millisecond since 1970 and read back as that millisecond, by coders
     /// whose date strategy is another; no time writes no key, and a text or
     /// a time that is no number is refused, not read or written as none.
     @Test func aTimeIsWrittenToTheMillisecondAndATextIsRefused() throws {
@@ -93,6 +93,8 @@ struct APIWireTests {
         let written = try encoder.encode(made)
         #expect(String(decoding: written, as: UTF8.self).contains(#""due":1796976000123"#))
         #expect(try decoder.decode(API.Note.self, from: written).due == Date(timeIntervalSince1970: 1796976000.123))
+        let pastTheHalf = try encoder.encode(API.Note(due: Date(timeIntervalSince1970: 1796976000.1236)))
+        #expect(String(decoding: pastTheHalf, as: UTF8.self).contains(#""due":1796976000124"#))
         // a Date holds this one a hair under its millisecond: a writer that drops the fraction writes ...819
         #expect(try roundTripped(API.Note.self, #"{"due":71269749820}"#).contains(#""due":71269749820"#))
         #expect(try !String(decoding: encoder.encode(API.Note()), as: UTF8.self).contains(#""due""#))

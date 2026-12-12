@@ -179,8 +179,8 @@ On the wire it is the whole number of milliseconds since 1970 in UTC, `179697600
 `Date.getTime()` gives and `new Date(ms)` takes; no time is no key as Swift writes it and `null` as Kotlin does, and
 both read either. The apps hold a Swift `Date?` and a Kotlin `kotlin.time.Instant?`, `nil` and `null` for no time or a
 missing key; the generated code reads and writes the number itself, whatever date strategy the app's `JSONDecoder`
-has. A time the app made is written to the millisecond: Kotlin drops what is finer, and Swift, whose `Date` holds
-seconds as a `Double`, writes the nearest.
+has. A time the app made is written as the nearest millisecond by both: a Swift `Date` holds seconds as a `Double`,
+a hair under some whole milliseconds, so dropping what is finer would write the millisecond before.
 
 ## Tests
 

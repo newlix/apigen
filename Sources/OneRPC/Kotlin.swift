@@ -138,13 +138,16 @@ func kotlinText(
 
 /// It reads the JSON element, not decodeLong, which takes a text of digits too.
 private let kotlinTimeSerializer = """
-  /** A time as the server writes it: the milliseconds since 1970, the rest of a time dropped. */
+  /** A time as the server writes it: the milliseconds since 1970, a finer time written as the nearest. */
   object ApiTimeSerializer : KSerializer<kotlin.time.Instant> {
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("ApiTime", PrimitiveKind.LONG)
 
-    override fun serialize(encoder: Encoder, value: kotlin.time.Instant) =
-        encoder.encodeLong(value.toEpochMilliseconds())
+    override fun serialize(encoder: Encoder, value: kotlin.time.Instant) {
+      val milliseconds = value.toEpochMilliseconds()
+      val pastTheHalf = value.nanosecondsOfSecond % 1_000_000 >= 500_000
+      encoder.encodeLong(if (pastTheHalf) milliseconds + 1 else milliseconds)
+    }
 
     override fun deserialize(decoder: Decoder): kotlin.time.Instant {
       val number = (decoder as JsonDecoder).decodeJsonElement().jsonPrimitive

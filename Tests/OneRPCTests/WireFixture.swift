@@ -216,8 +216,8 @@ struct WireFixture {
     let (made, under) = (Self.madeSecond, Self.underItsMillisecond)
     out += #"""
 
-          /// A time the app made, finer than a millisecond, is written as its
-          /// milliseconds since 1970 and read back as that millisecond, by coders
+          /// A time the app made, finer than a millisecond, is written as the
+          /// nearest millisecond since 1970 and read back as that millisecond, by coders
           /// whose date strategy is another; no time writes no key, and a text or
           /// a time that is no number is refused, not read or written as none.
           @Test func aTimeIsWrittenToTheMillisecondAndATextIsRefused() throws {
@@ -229,6 +229,8 @@ struct WireFixture {
               let written = try encoder.encode(made)
               #expect(String(decoding: written, as: UTF8.self).contains(#""\#(key)":\#(made)123"#))
               #expect(try decoder.decode(API.\#(type).self, from: written).\#(name) == Date(timeIntervalSince1970: \#(made).123))
+              let pastTheHalf = try encoder.encode(API.\#(type)(\#(name): Date(timeIntervalSince1970: \#(made).1236)))
+              #expect(String(decoding: pastTheHalf, as: UTF8.self).contains(#""\#(key)":\#(made)124"#))
               // a Date holds this one a hair under its millisecond: a writer that drops the fraction writes ...819
               #expect(try roundTripped(API.\#(type).self, #"{"\#(key)":\#(under)}"#).contains(#""\#(key)":\#(under)"#))
               #expect(try !String(decoding: encoder.encode(API.\#(type)()), as: UTF8.self).contains(#""\#(key)""#))
@@ -324,9 +326,9 @@ struct WireFixture {
     out += #"""
 
         /**
-         * A time the app made, finer than a millisecond, is written as its milliseconds since 1970 and
-         * read back as that millisecond; a text, of digits too, and a number with a fraction are refused,
-         * not read as none.
+         * A time the app made, finer than a millisecond, is written as the nearest millisecond since 1970,
+         * as Swift writes it, and read back as that millisecond; a text, of digits too, and a number with a
+         * fraction are refused, not read as none.
          */
         @Test
         fun aTimeIsWrittenToTheMillisecondAndATextIsRefused() {
@@ -334,6 +336,12 @@ struct WireFixture {
           val written = ApiJson.encodeToJsonElement(\#(type).serializer(), made).jsonObject
           assertEquals(JsonPrimitive(\#(made)123L), written["\#(key)"])
           assertEquals(Instant.fromEpochMilliseconds(\#(made)123L), ApiJson.decodeFromJsonElement(\#(type).serializer(), written).\#(name))
+          for ((nanoseconds, milliseconds) in listOf(123_500_000 to \#(made)124L, 999_600_000 to \#(made + 1)000L)) {
+            val pastTheHalf = \#(type)(\#(name) = Instant.fromEpochSeconds(\#(made)L, nanoseconds))
+            assertEquals(
+                JsonPrimitive(milliseconds),
+                ApiJson.encodeToJsonElement(\#(type).serializer(), pastTheHalf).jsonObject["\#(key)"])
+          }
           for (text in listOf("\"tomorrow\"", "\"\#(made)123\"", "\#(made)123.5")) {
             assertThrows(text, IllegalArgumentException::class.java) { decoded(\#(type).serializer(), "{\"\#(key)\":$text}") }
           }
