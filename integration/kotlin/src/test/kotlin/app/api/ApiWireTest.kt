@@ -55,7 +55,7 @@ class ApiWireTest {
     for (json in listOf("{}", "{\"id\":null,\"body\":null,\"pinned\":null,\"tags\":null,\"length\":null,\"revision\":null,\"limit\":null,\"edits\":null,\"title\":null,\"locked\":null,\"flags\":null,\"words\":null,\"views\":null,\"marks\":null,\"due\":null}", unknownKey)) {
       assertEquals("Note from $json", Note(), decoded(Note.serializer(), json))
     }
-    for (json in listOf("{}", "{\"name\":null,\"notes\":null,\"top\":null,\"weight\":null,\"rating\":null,\"heights\":null,\"rows\":null,\"slots\":null,\"labels\":null,\"opened\":null,\"subtitle\":null}", unknownKey)) {
+    for (json in listOf("{}", "{\"name\":null,\"notes\":null,\"top\":null,\"weight\":null,\"rating\":null,\"heights\":null,\"rows\":null,\"slots\":null,\"labels\":null,\"opened\":null,\"aliases\":null}", unknownKey)) {
       assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))
     }
     for (json in listOf("{}", "{}", unknownKey)) {

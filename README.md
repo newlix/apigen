@@ -50,10 +50,11 @@ struct ErrorBody: Error {
   prefix and `Name`, sent as a POST of its input's JSON.
 - `enum Name: Get` holds `struct Output` alone: it is sent as a GET with no body and called signed out, as a cache in
   front of the server can answer it.
-- A struct outside the methods is one their fields hold, or the one written `: Error`: every schema has exactly one,
-  the body of each response of another status than 200, which a client function throws and a server's failure gives.
-  It has a field at least.
-  A struct no method reaches is refused, and so is one that inherits anything else.
+- A schema struct outside the methods is one their fields hold, or the one written `: Error`, the schema's error
+  body: every schema has exactly one, the body of each response of another status than 200, which a client function
+  throws and a server's failure gives. It has a field at least. One no method reaches or that inherits more is refused.
+- A file's top level holds `import` lines, schema structs and methods, nothing else: a struct inside another
+  declaration is refused, and so is an enum with no marker (a field holds no enum: write it as `String`).
 - A method's name begins with a capital letter and is ASCII letters, digits and `_`, as its path is; it is no
   struct's name and no name the generated files use. Its `Input` and `Output` are its own: no field holds them.
 
@@ -241,17 +242,17 @@ that throws nothing: the Mac's compiler refuses it without.
 
 A field is written `var name: Type`, where the name begins with a small letter and is not `self` or `hashValue` (a
 JSON name of another spelling is a case's raw value in `CodingKeys`), and the type is `String`, `Bool`, `Int`, `Int64`
-(Kotlin `Long` for both; 64 bits on every server and phone these run on), `Double`, `Date?`, `T?`, `[T]` or a struct of the schema outside
-the methods, found by its own name, which begins with a capital letter, wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else,
-and its `CodingKeys` holds cases alone, one for each field.
+(Kotlin `Long` for both; 64 bits on every server and phone these run on), `Double`, `Date?`, `T?` (never `T??`), `[T]`
+or a schema struct, found by its own name, which begins with a capital letter. A schema struct holds fields and a
+`CodingKeys` enum, nothing else, and its `CodingKeys` holds cases alone, one for each field.
 
-What `generate`, `write` and `staleFiles` cannot write they refuse by throwing a `Refusal`; a file that
-cannot be read or written throws Foundation's own error. A `Refusal` about a declaration
-of the schema opens with its file and line and names the type, the field and the way to write it; one about the
-`Config` names its value:
+What `generate`, `write` and `staleFiles` cannot write they refuse by throwing one `Refusal`, every fault on a line
+of its own (a file that cannot be read or written throws Foundation's own error): the `Config`'s by its values'
+order, and with one the schema is not read; else the schema's by file path then line, each with the way to write it:
 
 ```
 OneRPC: Schema/Notes.swift:5: Note.due has type Date; a time is a field of type Date?, nil for no time
+OneRPC: Schema/Notes.swift:11: Body is declared inside PutNote.Input; declare it at the top level
 ```
 
 A word Swift or Kotlin reserves is written between backticks.

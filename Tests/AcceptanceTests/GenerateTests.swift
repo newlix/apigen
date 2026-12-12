@@ -49,10 +49,12 @@ private func generate(_ config: Config, schema: [String: String], errorBody: Boo
   return try generate(config, root: folder)
 }
 
-/// What generate refuses schema with, as it is written: no refusal here waits for an error body.
-private func refusal(of config: Config, schema: [String: String] = [:]) -> String {
+/// What generate refuses schema with: as it is written, or with an error body beside it.
+private func refusal(of config: Config, schema: [String: String] = [:], errorBody: Bool = false)
+  -> String
+{
   do {
-    _ = try generate(config, schema: schema, errorBody: false)
+    _ = try generate(config, schema: schema, errorBody: errorBody)
     return "generate refused nothing"
   } catch {
     return "\(error)"
@@ -208,14 +210,24 @@ struct GenerateTests {
     #expect(fields(of: "Card", in: kotlin(held: ["Card"], ["A.swift": source])) == want)
   }
 
-  @Test func anOptionalOfAnOptionalIsOneNullableInKotlin() {
-    let written = kotlin(held: ["A"], ["A.swift": "struct A { var a: String??; var b: [Int??] }"])
-    let want = """
-          @SerialName("a") val a: String? = null,
-          @SerialName("b") val b: List<Long?> = emptyList(),
-
+  @Test func anOptionalOfAnOptionalIsRefusedWithTheOneOptionalToWrite() {
+    let source = """
+      import Foundation
+      struct A {
+        var a: String??
+        var b: [Int??]
+        var c: A???
+        var d: Date??
+      }
       """
-    #expect(fields(of: "A", in: written) == want)
+    let why = "an optional of an optional, which JSON cannot tell from an optional"
+    #expect(
+      kotlin(held: ["A"], ["A.swift": source]) == """
+        OneRPC: \(fixtureFolder)A.swift:3: A.a has type String??, \(why); write String?
+        OneRPC: \(fixtureFolder)A.swift:4: A.b has type [Int??], \(why); write [Int?]
+        OneRPC: \(fixtureFolder)A.swift:5: A.c has type A???, \(why); write A?
+        OneRPC: \(fixtureFolder)A.swift:6: A.d has type Date??, \(why); write Date?
+        """)
   }
 
   @Test func aFieldsJSONNameIsItsPropertysNameLetterForLetter() throws {
@@ -239,11 +251,11 @@ struct GenerateTests {
     }
   }
 
-  @Test func aStructIsFoundByItsNameWhereverItIsDeclared() {
+  @Test func aStructIsFoundByItsNameInAnyFileOfTheSchemaFolder() {
     let sources = [
       "Wire/A.swift": "struct Outer { var inner: Inner }",
       "Wire/Deep/B.swift":
-        "enum Scope { struct Inner { var object: String\n enum CodingKeys: String, CodingKey { case object = \"the_object\" } } }",
+        "struct Inner { var object: String\n enum CodingKeys: String, CodingKey { case object = \"the_object\" } }",
     ]
     let written = kotlin(held: ["Outer"], sources)
     #expect(
@@ -254,24 +266,206 @@ struct GenerateTests {
     )
   }
 
+  @Test func aStructInsideAnEnumWithNoMarkerIsRefusedAndSoIsTheEnum() {
+    let sources = [
+      "A.swift": "struct Outer { var inner: Inner }",
+      "B.swift": "enum Scope {\n  struct Inner { var object: String }\n}",
+    ]
+    #expect(
+      kotlin(held: ["Outer"], sources) == """
+        OneRPC: \(fixtureFolder)B.swift:1: Scope is written enum Scope; \(Self.onlyEnums("Scope"))
+        OneRPC: \(fixtureFolder)B.swift:2: Inner is declared inside Scope; declare it at the top level
+        """)
+  }
+
+  @Test func aStructNamedByARefusedFieldIsReached() {
+    let source = "struct A {\n  var b: B??\n  @Clamped var c: [C]\n  var c: D\n}\n"
+    #expect(
+      kotlin(held: ["A"], ["A.swift": source + "struct B {}\nstruct C {}\nstruct D {}"]) == """
+        OneRPC: \(fixtureFolder)A.swift:2: A.b has type B??, an optional of an optional, which JSON cannot tell from an optional; write B?
+        OneRPC: \(fixtureFolder)A.swift:3: A.c is declared here and at \(fixtureFolder)A.swift:4; take one out
+        OneRPC: \(fixtureFolder)A.swift:3: A.c has the attribute @Clamped; a field is written var c: Type alone
+        """)
+  }
+
+  @Test func anEnumOfCasesAloneHidesNoStructThatNoMethodReaches() {
+    let source = "struct A { var kind: Kind }\nenum Kind { case a }\nstruct Helper {}"
+    #expect(
+      kotlin(held: ["A"], ["A.swift": source]) == """
+        OneRPC: \(fixtureFolder)A.swift:2: Kind is written enum Kind; \(Self.onlyEnums("Kind"))
+        OneRPC: \(fixtureFolder)A.swift:3: Helper is declared and no method reaches it; hold it in a field of a method's Input or Output, or take it out
+        """)
+  }
+
+  @Test func aStructInsideAStructIsRefusedWithWhereToDeclareIt() {
+    let source = "struct Outer {\n  var inner: Inner\n  struct Inner { var count: Int }\n}"
+    #expect(
+      kotlin(held: ["Outer"], ["A.swift": source])
+        == "OneRPC: \(fixtureFolder)A.swift:3: Inner is declared inside Outer; declare it at the top level"
+    )
+  }
+
+  @Test func aStructInsideAMethodsInputOrOutputIsRefusedWithWhereToDeclareIt() {
+    let source = """
+      enum Put: SignedIn {
+        struct Input { struct Body { var n: Int }; var body: Body }
+        struct Output {
+          var kept: [Kept]
+          struct Kept {}
+        }
+      }
+      """
+    #expect(
+      refusal(of: withKotlin(), schema: ["A.swift": source], errorBody: true) == """
+        OneRPC: \(fixtureFolder)A.swift:2: Body is declared inside Put.Input; declare it at the top level
+        OneRPC: \(fixtureFolder)A.swift:5: Kept is declared inside Put.Output; declare it at the top level
+        """)
+  }
+
+  @Test(arguments: [
+    ("enum Kind: String { case a, b }", "enum Kind: String"),
+    ("enum Kind { case a }", "enum Kind"),
+    ("enum Kind: Codable {}", "enum Kind: Codable"),
+  ])
+  func anEnumWithNoMarkerIsRefusedAsNoMethodAndNoFieldsType(source: String, written: String) {
+    #expect(
+      kotlin(held: ["A"], ["A.swift": "struct A { var kind: Kind }\n\(source)"])
+        == "OneRPC: \(fixtureFolder)A.swift:2: Kind is written \(written); \(Self.onlyEnums("Kind"))"
+    )
+  }
+
+  private static func onlyEnums(_ name: String) -> String {
+    "the schema's only enums are methods, enum \(name): SignedIn (or : SignedOut, or : Get), and a field holds no enum: write a field of \(name) as String and take the enum out"
+  }
+
+  private static let topRule =
+    "the schema's top level holds import lines, schema structs, struct Name { var field: Type }, and methods, enum Name: SignedIn (or : SignedOut, or : Get)"
+
+  @Test(arguments: [
+    ("final class Put: Get {}", "a class", "Get"),
+    ("class Put: SignedIn { struct Input {}; struct Output {} }", "a class", "SignedIn"),
+    ("actor Put: SignedOut {}", "an actor", "SignedOut"),
+    ("protocol Put: SignedIn, Sendable {}", "a protocol", "SignedIn, Sendable"),
+  ])
+  func aClassActorOrProtocolWithAMarkerIsRefusedWithTheEnumAMethodIs(
+    source: String, kind: String, inherited: String
+  ) {
+    #expect(
+      refusal(of: withKotlin(), schema: ["A.swift": "\n" + source], errorBody: true)
+        == "OneRPC: \(fixtureFolder)A.swift:2: Put is \(kind) written : \(inherited); a method is an enum, enum Put: SignedIn (or : SignedOut, or : Get)"
+    )
+  }
+
+  @Test(arguments: [
+    ("class Note { var id: String = \"\" }", "a class"), ("actor Note {}", "an actor"),
+    ("protocol Note { var id: String { get } }", "a protocol"),
+  ])
+  func aClassActorOrProtocolWithNoMarkerIsRefusedWithTheStructToWrite(source: String, kind: String)
+  {
+    #expect(
+      kotlin(held: ["A"], ["A.swift": "struct A { var note: Note }\n\(source)"])
+        == "OneRPC: \(fixtureFolder)A.swift:2: Note is \(kind); \(Self.topRule); write it as a schema struct, struct Note { var field: Type }, or take it out"
+    )
+  }
+
+  @Test func aClassWrittenErrorIsRefusedWithTheStructTheErrorBodyIs() {
+    #expect(
+      refusal(
+        of: withKotlin(), schema: ["A.swift": "class E: Error {}\nenum Put: SignedIn \(emptyTypes)"]
+      )
+        == "OneRPC: \(fixtureFolder)A.swift:1: E is a class written : Error; the schema's error body is a struct, struct E: Error { var code: String }"
+    )
+  }
+
+  @Test(arguments: [
+    ("let limit = 10", "let limit"), ("var count: Int = 0, total = 1", "var count, total"),
+    ("func helper() -> Int { 1 }", "the function helper"),
+    ("typealias Name = String", "the typealias Name"),
+    ("#if DEBUG\nstruct Extra {}\n#endif", "the code `#if DEBUG`"),
+    ("print(1)", "the code `print(1)`"),
+  ])
+  func whatTheTopLevelDoesNotHoldIsRefusedWithWhatItHolds(source: String, what: String) {
+    #expect(
+      kotlin(held: ["A"], ["A.swift": "struct A { var a: String }\n\(source)"])
+        == "OneRPC: \(fixtureFolder)A.swift:2: \(what) is at the schema's top level, where nothing reads it; \(Self.topRule); take it out"
+    )
+  }
+
+  @Test func anExtensionIsRefusedWithWhereACodingKeysEnumGoes() {
+    let source =
+      "struct A { var a: String }\nextension A { enum CodingKeys: String, CodingKey { case a } }"
+    #expect(
+      kotlin(held: ["A"], ["A.swift": source])
+        == "OneRPC: \(fixtureFolder)A.swift:2: the extension of A is at the schema's top level, where nothing reads it; \(Self.topRule); take it out, and declare a CodingKeys enum inside its struct"
+    )
+  }
+
+  @Test func everyFaultOfASchemaIsRefusedOnALineOfItsOwnByItsFilesPathThenItsLine() {
+    let sources = [
+      "B.swift": "struct Note: Codable {\n  var id: UUID\n}",
+      "A.swift":
+        "\n\nenum PutNote: SignedIn {\n  struct Input { var note: Note }\n}\nfunc helper() {}",
+    ]
+    #expect(
+      refusal(of: withKotlin(), schema: sources) == """
+        OneRPC: \(fixtureFolder)A.swift:3: PutNote declares no struct Output; a method's answer is written struct Output { … } inside it, with no fields when it answers nothing
+        OneRPC: \(fixtureFolder)A.swift:6: the function helper is at the schema's top level, where nothing reads it; \(Self.topRule); take it out
+        OneRPC: \(fixtureFolder)B.swift:1: Note is written : Codable; take it out, the generated type is Codable, Hashable and Sendable already; only the error body inherits, : Error
+        OneRPC: \(fixtureFolder)B.swift:2: Note.id has type UUID, and no schema struct UUID is declared; \(Self.typeRule)
+        OneRPC: no error body is declared under \(fixtureFolder); declare the one schema struct written : Error, which a response of another status than 200 holds: struct ErrorBody: Error { var code: String }
+        """)
+  }
+
+  @Test func aFileThatDoesNotParseIsRefusedOnceAndNothingIsSaidToBeMissingFromTheSchema() {
+    let sources = [
+      "A.swift": "struct A { var a: [String: Int }\nenum Put: SignedIn { struct Input {} }",
+      "B.swift": "struct B {\n  var a: A\n  var a: Int\n}",
+    ]
+    #expect(
+      refusal(of: withKotlin(), schema: sources) == """
+        OneRPC: \(fixtureFolder)A.swift:1:31: expected ']' to end dictionary type
+        OneRPC: \(fixtureFolder)B.swift:2: B.a is declared here and at \(fixtureFolder)B.swift:3; take one out
+        """)
+  }
+
+  @Test func everyFaultOfAConfigIsRefusedInTheOrderOfItsValuesAndNoSchemaIsRead() {
+    let config = Config(
+      pathPrefix: "/v1", schemaFolder: "Missing", swiftFolder: "",
+      kotlin: Kotlin(sourceRoot: "android", package: "app.in"),
+      server: Server(folder: "", apiModule: "my-api"))
+    #expect(
+      refusal(of: config) == """
+        OneRPC: pathPrefix "/v1" is written "v1/": relative to the server's base URL, each folder ending in a slash
+        OneRPC: schemaFolder "Missing" does not end in /; write the schema's folder, "Schema/"
+        OneRPC: swiftFolder is ""; write the folder API.generated.swift goes to, "Sources/API/"
+        OneRPC: kotlin.sourceRoot "android" does not end in /; write the Kotlin source root, "android/app/src/main/java/"
+        OneRPC: kotlin.package "app.in" is not names joined by dots, "app.api", each a letter then letters, digits and _, and no word Kotlin reserves
+        OneRPC: server.folder is ""; write the folder API.server.generated.swift goes to, "Sources/Server/"
+        OneRPC: server.apiModule "my-api" is not a module's name, a letter then letters, digits and _; write the module that compiles API.generated.swift, "API"
+        """)
+  }
+
   @Test func aStructDeclaredTwiceIsRefusedAndSoIsOneNoMethodReaches() {
     #expect(
       kotlin(
         held: ["A"],
         [
           "Wire/A.swift": "struct A { var b: String }",
-          "Wire/B.swift": "\nenum Scope { struct A {} }",
+          "Wire/B.swift": "\nstruct A {}",
         ]
       )
-        == "OneRPC: \(fixtureFolder)Wire/A.swift:1: A is declared here and at \(fixtureFolder)Wire/B.swift:2; the apps name each type once"
+        == "OneRPC: \(fixtureFolder)Wire/A.swift:1: the schema struct A is declared here and at \(fixtureFolder)Wire/B.swift:2; take one out"
     )
     #expect(
       kotlin(held: ["A"], ["Wire/A.swift": "struct A { var b: String }\nstruct Helper {}"])
         == "OneRPC: \(fixtureFolder)Wire/A.swift:2: Helper is declared and no method reaches it; hold it in a field of a method's Input or Output, or take it out"
     )
+  }
+
+  @Test func aStructInsideAFunctionIsNotReadAndTheFunctionIsRefused() {
     #expect(
       kotlin(held: ["A"], ["Wire/A.swift": "struct A {}\n\nfunc f() { struct Local {} }"])
-        == "OneRPC: \(fixtureFolder)Wire/A.swift:3: Local is declared and no method reaches it; hold it in a field of a method's Input or Output, or take it out"
+        == "OneRPC: \(fixtureFolder)Wire/A.swift:3: the function f is at the schema's top level, where nothing reads it; \(Self.topRule); take it out"
     )
   }
 
@@ -305,56 +499,47 @@ struct GenerateTests {
     }
   }
 
-  @Test func aStructDeclaredInsideAMethodsInputIsWrittenBesideTheMethods() throws {
-    let source =
-      "enum Put: SignedIn { struct Input { struct Body { var n: Int }; var body: Body }; struct Output {} }"
-    let written = try generate(withKotlin(), schema: ["A.swift": source])
-    let kotlin = try #require(written[kotlinFile])
-    #expect(kotlin.contains("\n@Serializable\ndata class Body(\n"), "the Kotlin file is\n\(kotlin)")
-    #expect(kotlin.contains("      @SerialName(\"body\") val body: Body = Body(),\n"))
-  }
-
   private static let memberRule =
-    "a schema struct holds fields (var name: Type), a CodingKeys enum and nested structs, nothing else"
+    "a schema struct holds fields (var name: Type) and a CodingKeys enum, nothing else"
 
   private static let keysRule =
     "a CodingKeys enum holds cases alone, each written case name or case name = \"json_name\""
 
   private static let typeRule =
-    "a field's type is String, Bool, Int, Int64, Double, Date?, T?, [T] or a struct declared under \(fixtureFolder)"
+    "a field's type is String, Bool, Int, Int64, Double, Date?, T?, [T] or a schema struct"
 
   @Test(arguments: [
     (
       "struct A { var a: String\n init(a: String) { self.a = a } }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A has an init; \(memberRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A has an init; \(memberRule); take it out"
     ),
     (
       "struct A { var a: String; var shout: String { a } }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A has the computed property shout; \(memberRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A has the computed property shout; \(memberRule); take it out"
     ),
     (
       "struct A { var a: String; static let limit: Int = 1 }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A has the static property limit; \(memberRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A has the static property limit; \(memberRule); take it out"
     ),
     (
       "struct A { var a: String; enum Kind { case a } }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A has the member `enum Kind`; \(memberRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A has the enum Kind; \(memberRule), and a field holds no enum: take Kind out and write a field of it as String"
     ),
     (
       "struct A { var a: String; var a: Int }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A declares a twice"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.a is declared here and at \(fixtureFolder)Wire/A.swift:1; take one out"
     ),
     (
       "struct A { var CodingKeys: String }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.CodingKeys begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case name = \"CodingKeys\")"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.CodingKeys begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case codingKeys = \"CodingKeys\")"
     ),
     (
       "struct A { var String: String; var Int: Int }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.String begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case name = \"String\")"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.String begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case string = \"String\")\nOneRPC: \(fixtureFolder)Wire/A.swift:1: A.Int begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case int = \"Int\")"
     ),
     (
       "struct A { var a: Empty; var Empty: String }\nstruct Empty {}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.Empty begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case name = \"Empty\")"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.Empty begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case empty = \"Empty\")"
     ),
     (
       "struct A { var a: String; var hashValue: String }",
@@ -366,7 +551,7 @@ struct GenerateTests {
     ),
     (
       "struct A { var a: String; var b: String; enum CodingKeys: String, CodingKey { case a = \"x\"; case b = \"x\" } }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.a and A.b have one JSON name, \"x\""
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.a and A.b have one JSON name, \"x\"; give one another raw value in CodingKeys"
     ),
     (
       "struct A { var next: A? }",
@@ -378,15 +563,15 @@ struct GenerateTests {
     ),
     (
       "struct A { var a: `class` }\nstruct `class` {}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named `class`, a word Swift reserves; give it another name"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a schema struct is named `class`, a word Swift reserves; give it another name"
     ),
     (
       "struct A { var count: Int = 0 }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.count has an initial value; a missing key reads as the type's zero value, so the schema writes none"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.count has an initial value; take it out: a missing key reads as the type's zero value"
     ),
     (
       "struct A { var api: API }\nstruct API {}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named API, a name the generated files use; give it another name"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a schema struct is named API, a name the generated files use; give it another name"
     ),
     (
       "struct A { var tags: [String: [String]] }",
@@ -394,19 +579,19 @@ struct GenerateTests {
     ),
     (
       "struct A { var any: Any }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.any has type Any, and no struct Any is declared under \(fixtureFolder); \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.any has type Any, and no schema struct Any is declared; \(typeRule)"
     ),
     (
       "struct A { var n: Int32 }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.n has type Int32, and no struct Int32 is declared under \(fixtureFolder); \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.n has type Int32, and no schema struct Int32 is declared; \(typeRule)"
     ),
     (
       "enum Kind { case a }\nstruct A { var kind: [Kind] }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A.kind has type [Kind], and no struct Kind is declared under \(fixtureFolder); \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: Kind is written enum Kind; \(onlyEnums("Kind"))"
     ),
     (
       "typealias Name = String\nstruct A { var name: Name }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A.name has type Name, and no struct Name is declared under \(fixtureFolder); \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: the typealias Name is at the schema's top level, where nothing reads it; \(topRule); take it out"
     ),
     (
       "struct A { var pair: (Int, Int) }",
@@ -434,7 +619,7 @@ struct GenerateTests {
     ),
     (
       "struct A<T> { var item: String }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A is generic; the apps read a struct whose every field has one type"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A is written with generic parameters, A<T>; take <T> out and write each field's own type"
     ),
     (
       "struct A { lazy var name: String = \"\" }",
@@ -442,15 +627,15 @@ struct GenerateTests {
     ),
     (
       "struct A {\n#if DEBUG\nvar name: String\n#endif\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A has members under #if; \(memberRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A has members under #if; \(memberRule); write what it holds with no #if"
     ),
     (
       "struct A { var a: String }\nextension A { init(from decoder: Decoder) throws { a = \"\" } }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A is extended; a schema struct is declared in one place, its CodingKeys inside it"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: the extension of A is at the schema's top level, where nothing reads it; \(topRule); take it out, and declare a CodingKeys enum inside its struct"
     ),
     (
       "struct A { var a: String\n func encode(to encoder: Encoder) throws {} }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A has the function encode; \(memberRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A has the function encode; \(memberRule); take it out"
     ),
     (
       "struct A { var a: String; typealias CodingKeys = Keys }",
@@ -470,15 +655,15 @@ struct GenerateTests {
     ),
     (
       "import Foundation\nstruct A { var at: [Date?] }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A.at has type [Date?], a list of times, which the apps cannot read; write a list of a struct that holds the Date?"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A.at has type [Date?], a list of times, which the apps cannot read; write a list of a schema struct that holds the Date?"
     ),
     (
       "import Foundation\nstruct A { var at: [Date]? }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A.at has type [Date]?, a list of times, which the apps cannot read; write a list of a struct that holds the Date?"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A.at has type [Date]?, a list of times, which the apps cannot read; write a list of a schema struct that holds the Date?"
     ),
     (
       "import Foundation\nstruct A { var at: Date?? }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A.at has type Date??; a time is a field of type Date? with nothing more around it"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A.at has type Date??, an optional of an optional, which JSON cannot tell from an optional; write Date?"
     ),
     (
       "struct A { var a: String; var b: String; enum CodingKeys: String, CodingKey { case a } }",
@@ -486,7 +671,7 @@ struct GenerateTests {
     ),
     (
       "struct A { var a: String; enum CodingKeys: String, CodingKey { case a; case b } }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A's CodingKeys has a case b, and A has no field b"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A's CodingKeys has a case b, and A has no field b; take the case out or declare var b"
     ),
     (
       "struct A { var a: String; enum CodingKeys: String, CodingKey { case a = \"a\\(1)\" } }",
@@ -498,15 +683,15 @@ struct GenerateTests {
     ),
     (
       "struct A { var a: String; enum CodingKeys: String, CodingKey { case a = \"$a\" } }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.a's JSON name \"$a\" is empty or holds a quote or a dollar sign, which the generated files cannot write as it is"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.a's JSON name \"$a\" is empty or holds a quote or a dollar sign; write a name that is not empty and holds neither"
     ),
     (
       "struct A { var a: String; enum CodingKeys: String, CodingKey { case a = \"\" } }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.a's JSON name \"\" is empty or holds a quote or a dollar sign, which the generated files cannot write as it is"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.a's JSON name \"\" is empty or holds a quote or a dollar sign; write a name that is not empty and holds neither"
     ),
     (
       "struct A { var long: Long }\nstruct Long {}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named Long, a name the generated files use; give it another name"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a schema struct is named Long, a name the generated files use; give it another name"
     ),
     (
       "struct A { var a: [String: Int }",
@@ -530,7 +715,7 @@ struct GenerateTests {
     ),
     (
       "struct A { var b: B }\nstruct B {\n  var a: String\n  var n: Int32\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:4: B.n has type Int32, and no struct Int32 is declared under \(fixtureFolder); \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:4: B.n has type Int32, and no schema struct Int32 is declared; \(typeRule)"
     ),
     (
       "struct A { var count: Int { willSet { print(newValue) } } }",
@@ -546,27 +731,27 @@ struct GenerateTests {
     ),
     (
       "struct A {\n  var a: String\n  var b: String = \"\"\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A.b has an initial value; a missing key reads as the type's zero value, so the schema writes none"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A.b has an initial value; take it out: a missing key reads as the type's zero value"
     ),
     (
       "struct A {\n  var a: String\n  static var b: String\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A has the static property b; \(memberRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A has the static property b; \(memberRule); take it out"
     ),
     (
       "struct A {\n  var a: String\n  var b: String { a }\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A has the computed property b; \(memberRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A has the computed property b; \(memberRule); take it out"
     ),
     (
       "struct A {\n  var a: String,\n    b: Missing\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A.b has type Missing, and no struct Missing is declared under \(fixtureFolder); \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A.b has type Missing, and no schema struct Missing is declared; \(typeRule)"
     ),
     (
       "struct A {\n  var a: String\n  var a: Int\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A declares a twice"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: A.a is declared here and at \(fixtureFolder)Wire/A.swift:3; take one out"
     ),
     (
       "struct A {\n  var a: String\n  var CodingKeys: Int\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A.CodingKeys begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case name = \"CodingKeys\")"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A.CodingKeys begins with a capital letter, as the types the generated files name do; begin it with a small letter, and write its JSON name in CodingKeys (case codingKeys = \"CodingKeys\")"
     ),
     (
       "struct A {\n  var a: String\n  @Clamped var b: Int\n}",
@@ -578,31 +763,31 @@ struct GenerateTests {
     ),
     (
       "struct A {\n  var a: String\n  var b: String\n  enum CodingKeys: String, CodingKey {\n    case a = \"x\"\n    case b = \"x\"\n  }\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:6: A.a and A.b have one JSON name, \"x\""
+      "OneRPC: \(fixtureFolder)Wire/A.swift:6: A.a and A.b have one JSON name, \"x\"; give one another raw value in CodingKeys"
     ),
     (
       "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey {\n    case a\n    case b\n  }\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:5: A's CodingKeys has a case b, and A has no field b"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:5: A's CodingKeys has a case b, and A has no field b; take the case out or declare var b"
     ),
     (
       "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey {\n    case a = \"$\"\n  }\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:4: A.a's JSON name \"$\" is empty or holds a quote or a dollar sign, which the generated files cannot write as it is"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:4: A.a's JSON name \"$\" is empty or holds a quote or a dollar sign; write a name that is not empty and holds neither"
     ),
     (
       "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey {\n    case a = \"\\(1)\"\n  }\n}",
       "OneRPC: \(fixtureFolder)Wire/A.swift:4: A.a's case in CodingKeys has the raw value \"\\(1)\"; write one string literal with no backslash and no interpolation"
     ),
     (
-      "struct B {}\n@frozen\nstruct A<T> {}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A is generic; the apps read a struct whose every field has one type"
+      "\n@frozen\nstruct A<T> {}",
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A is written with generic parameters, A<T>; take <T> out and write each field's own type"
     ),
     (
       "struct A { var kind: Kind }\nstruct Kind {}\nextension A {}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A is extended; a schema struct is declared in one place, its CodingKeys inside it"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: the extension of A is at the schema's top level, where nothing reads it; \(topRule); take it out, and declare a CodingKeys enum inside its struct"
     ),
     (
       "struct A { var kind: Kind }\n\nstruct Kind {}\nstruct Kind {}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: Kind is declared here and at \(fixtureFolder)Wire/A.swift:4; the apps name each type once"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: the schema struct Kind is declared here and at \(fixtureFolder)Wire/A.swift:4; take one out"
     ),
     (
       "struct A { var a: String; enum CodingKeys: String, CodingKey { case a; var stringValue: String { \"x\" } } }",
@@ -618,19 +803,19 @@ struct GenerateTests {
     ),
     (
       "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey { case a = \"x\" }\n  enum CodingKeys: String, CodingKey { case a = \"y\" }\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:4: A declares CodingKeys twice"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A declares CodingKeys here and at \(fixtureFolder)Wire/A.swift:4; take one out"
     ),
     (
       "struct A {\n  var a: String\n  enum CodingKeys: String, CodingKey {\n    case a = \"x\"\n    case a = \"y\"\n  }\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:5: A's CodingKeys declares a twice"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:4: A's CodingKeys declares case a here and at \(fixtureFolder)Wire/A.swift:5; take one out"
     ),
     (
       "struct A { var prefix: API_PATH_PREFIX }\nstruct API_PATH_PREFIX {}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named API_PATH_PREFIX, a name the generated files use; give it another name"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a schema struct is named API_PATH_PREFIX, a name the generated files use; give it another name"
     ),
     (
       "struct A { var prefix: pathPrefix }\nstruct pathPrefix {}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a struct of the API is named pathPrefix; a struct's name begins with a capital letter, as no name the generated files write beside it does"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:2: a schema struct is named pathPrefix; begin its name with a capital letter A to Z, PathPrefix"
     ),
   ])
   func generateRefusesWhatTheAppsCannotRead(source: String, want: String) {
@@ -790,10 +975,10 @@ struct GenerateTests {
     "a method says who calls it, enum Put: SignedIn (or : SignedOut, or : Get)"
 
   private static let methodsOwn =
-    "a method or a method's own Input or Output, which no field holds; declare the struct two methods hold outside them"
+    "a method or a method's own Input or Output, which no field holds; declare what two methods hold as a schema struct at the top level"
 
   private static let inheritsNothing =
-    "a schema struct inherits nothing, and one struct at a file's top level is written : Error, the API's error body"
+    "take it out, the generated type is Codable, Hashable and Sendable already; only the error body inherits, : Error"
 
   @Test(arguments: [
     (
@@ -806,7 +991,7 @@ struct GenerateTests {
     ),
     (
       "\nenum Put: String { case a }",
-      "OneRPC: \(fixtureFolder)A.swift:2: Put is written enum Put: String; \(whoCalls)"
+      "OneRPC: \(fixtureFolder)A.swift:2: Put is written enum Put: String; \(onlyEnums("Put"))\nOneRPC: no method is declared under \(fixtureFolder); a method is written enum Name: SignedIn { struct Input { … }; struct Output { … } }, or SignedOut, or Get with an Output alone"
     ),
     (
       "enum Put: SignedIn, Get \(emptyTypes)",
@@ -826,27 +1011,27 @@ struct GenerateTests {
     ),
     (
       "enum Put: SignedIn {\n  struct Input {}\n  struct Output {}\n  struct Extra {}\n}",
-      "OneRPC: \(fixtureFolder)A.swift:4: Put has the struct Extra; \(methodRule); declare Extra outside the method"
+      "OneRPC: \(fixtureFolder)A.swift:4: Extra is declared inside Put; declare it at the top level"
     ),
     (
       "enum Put: SignedIn {\n  case draft\n  struct Input {}\n  struct Output {}\n}",
-      "OneRPC: \(fixtureFolder)A.swift:2: Put has a case; \(methodRule)"
+      "OneRPC: \(fixtureFolder)A.swift:2: Put has a case; \(methodRule); take it out"
     ),
     (
       "enum Put: SignedIn {\n  struct Input {}\n  struct Input {}\n  struct Output {}\n}",
-      "OneRPC: \(fixtureFolder)A.swift:3: Put declares Input twice"
+      "OneRPC: \(fixtureFolder)A.swift:2: Put declares struct Input here and at \(fixtureFolder)A.swift:3; take one out"
     ),
     (
       "enum Put<T>: SignedIn \(emptyTypes)",
-      "OneRPC: \(fixtureFolder)A.swift:1: Put is generic; \(methodRule)"
+      "OneRPC: \(fixtureFolder)A.swift:1: Put is written with generic parameters, Put<T>; take <T> out"
     ),
     (
       "enum Put: SignedIn \(emptyTypes)\nenum Put: SignedOut \(emptyTypes)",
-      "OneRPC: \(fixtureFolder)A.swift:1: the method Put is declared here and at \(fixtureFolder)A.swift:2; the apps name each method once"
+      "OneRPC: \(fixtureFolder)A.swift:1: the method Put is declared here and at \(fixtureFolder)A.swift:2; take one out"
     ),
     (
       "enum put: SignedIn \(emptyTypes)",
-      "OneRPC: \(fixtureFolder)A.swift:1: a method is named put; a method's name begins with a capital letter, as its path and its types are written"
+      "OneRPC: \(fixtureFolder)A.swift:1: a method is named put; begin its name with a capital letter A to Z, Put"
     ),
     (
       "enum API: SignedIn \(emptyTypes)",
@@ -858,7 +1043,7 @@ struct GenerateTests {
     ),
     (
       "struct Put {}\nenum Put: SignedIn { struct Input { var p: [Put] }; struct Output {} }",
-      "OneRPC: \(fixtureFolder)A.swift:2: Put is a method here and a struct at \(fixtureFolder)A.swift:1; the generated files hold both under one name, so give one another name"
+      "OneRPC: \(fixtureFolder)A.swift:2: Put is a method here and a schema struct at \(fixtureFolder)A.swift:1; the generated files hold both under one name, so give one another name"
     ),
     (
       "enum Put: SignedIn {\n  struct Input: Error {}\n  struct Output {}\n}",
@@ -866,7 +1051,7 @@ struct GenerateTests {
     ),
     (
       "struct A: Error {}\nstruct B: Error {}\nenum Put: SignedIn \(emptyTypes)",
-      "OneRPC: \(fixtureFolder)A.swift:1: A is written : Error here and another struct at \(fixtureFolder)A.swift:2; the API has one error body"
+      "OneRPC: \(fixtureFolder)A.swift:1: A is written : Error here and another schema struct at \(fixtureFolder)A.swift:2 and at \(fixtureFolder)ZZZError.swift:1; the schema has one error body, so take : Error off one"
     ),
     (
       "enum Put: SignedIn { struct Input { var o: Put.Output }; struct Output {} }",
@@ -882,11 +1067,11 @@ struct GenerateTests {
     ),
     (
       "enum Put: SignedIn \(emptyTypes)\nextension Put.Input { enum CodingKeys: String, CodingKey { case a } }",
-      "OneRPC: \(fixtureFolder)A.swift:2: Put.Input is extended; a method and its Input and Output are declared in one place, a CodingKeys inside its struct"
+      "OneRPC: \(fixtureFolder)A.swift:2: the extension of Put.Input is at the schema's top level, where nothing reads it; \(topRule); take it out, and declare a CodingKeys enum inside its struct"
     ),
     (
       "enum Put: SignedIn \(emptyTypes)\n\nextension Put {}",
-      "OneRPC: \(fixtureFolder)A.swift:3: Put is extended; a method and its Input and Output are declared in one place, a CodingKeys inside its struct"
+      "OneRPC: \(fixtureFolder)A.swift:3: the extension of Put is at the schema's top level, where nothing reads it; \(topRule); take it out, and declare a CodingKeys enum inside its struct"
     ),
     (
       "enum Café: SignedIn \(emptyTypes)",
@@ -894,7 +1079,7 @@ struct GenerateTests {
     ),
     (
       "enum Scope {\n  enum Put: SignedIn \(emptyTypes)\n}",
-      "OneRPC: \(fixtureFolder)A.swift:2: Put is declared inside another declaration; a method is an enum at a file's top level"
+      "OneRPC: \(fixtureFolder)A.swift:1: Scope is written enum Scope; \(onlyEnums("Scope"))\nOneRPC: \(fixtureFolder)A.swift:2: Put is declared inside Scope; declare it at the top level"
     ),
     (
       "struct Put: SignedIn { var a: String }",
@@ -910,11 +1095,11 @@ struct GenerateTests {
     ),
     (
       "enum Put: SignedIn {\n  struct Input {\n    struct Body: Error {}\n    var b: [Body]\n  }\n  struct Output {}\n}",
-      "OneRPC: \(fixtureFolder)A.swift:3: Body is written : Error; \(inheritsNothing)"
+      "OneRPC: \(fixtureFolder)A.swift:3: Body is declared inside Put.Input; declare it at the top level"
     ),
   ])
   func generateRefusesAMethodThatIsNotWrittenAsOne(source: String, want: String) {
-    #expect(refusal(of: withKotlin(), schema: ["A.swift": source]) == want)
+    #expect(refusal(of: withKotlin(), schema: ["A.swift": source], errorBody: true) == want)
   }
 
   @Test func aMethodsTypesAreWrittenInsideItAndAStructTheyHoldBesideIt() throws {
@@ -995,7 +1180,7 @@ struct GenerateTests {
   @Test func aSchemaWithNoErrorBodyIsRefused() {
     #expect(
       refusal(of: withKotlin(), schema: ["A.swift": "enum Put: SignedIn \(emptyTypes)"])
-        == "OneRPC: no error body is declared under \(fixtureFolder); what a response of another status than 200 holds is one struct at a file's top level written : Error, struct Refused: Error { var code: String }"
+        == "OneRPC: no error body is declared under \(fixtureFolder); declare the one schema struct written : Error, which a response of another status than 200 holds: struct ErrorBody: Error { var code: String }"
     )
   }
 
@@ -1004,13 +1189,13 @@ struct GenerateTests {
       refusal(
         of: withKotlin(),
         schema: ["A.swift": "struct E: Error {}\nenum Put: SignedIn \(emptyTypes)"])
-        == "OneRPC: \(fixtureFolder)A.swift:1: E is the error body and has no field; give it one, var code: String, so a body that is no JSON object is not read as it"
+        == "OneRPC: \(fixtureFolder)A.swift:1: E is the schema's error body and has no field; give it one, var code: String, so a body that is no JSON object is not read as it"
     )
     #expect(
       refusal(
         of: withKotlin(),
         schema: ["A.swift": "enum E: Error { case gone }\nenum Put: SignedIn \(emptyTypes)"])
-        == "OneRPC: \(fixtureFolder)A.swift:1: E is an enum written : Error; the error body is a struct, struct E: Error { var code: String }"
+        == "OneRPC: \(fixtureFolder)A.swift:1: E is an enum written : Error; the schema's error body is a struct, struct E: Error { var code: String }"
     )
   }
 
@@ -1128,7 +1313,8 @@ struct GenerateTests {
     #expect {
       _ = try generate(withKotlin(), root: folder)
     } throws: { error in
-      "\(error)" == "OneRPC: \(fixtureFolder)Bad.swift:1: the file is not UTF-8 text"
+      "\(error)"
+        == "OneRPC: \(fixtureFolder)Bad.swift:1: the file is not UTF-8 text; save it as UTF-8"
     }
   }
 
@@ -1149,7 +1335,7 @@ struct GenerateTests {
     )
   }
 
-  @Test func ofSeveralFilesThatAreNotUTF8TheFirstByItsPathIsNamed() throws {
+  @Test func everyFileThatIsNotUTF8IsRefusedInTheOrderOfItsPath() throws {
     let folder = FileManager.default.temporaryDirectory.appending(
       path: "OneRPC-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -1158,10 +1344,13 @@ struct GenerateTests {
     for number in 10..<50 {
       try Data([0xFF, 0xFE, 0x41]).write(to: sources.appending(path: "Bad\(number).swift"))
     }
+    let want = (10..<50).map {
+      "OneRPC: \(fixtureFolder)Bad\($0).swift:1: the file is not UTF-8 text; save it as UTF-8"
+    }
     #expect {
       _ = try generate(withKotlin(), root: folder)
     } throws: { error in
-      "\(error)" == "OneRPC: \(fixtureFolder)Bad10.swift:1: the file is not UTF-8 text"
+      "\(error)" == want.joined(separator: "\n")
     }
   }
 

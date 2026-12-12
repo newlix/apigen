@@ -77,7 +77,7 @@ data class Shelf(
     @SerialName("slots") val slots: List<Note?> = emptyList(),
     @SerialName("labels") val labels: List<String>? = null,
     @SerialName("opened") @Serializable(with = ApiTimeSerializer::class) val opened: kotlin.time.Instant? = null,
-    @SerialName("subtitle") val subtitle: String? = null,
+    @SerialName("aliases") val aliases: List<String?>? = null,
 )
 
 @Serializable data object Extra
@@ -164,7 +164,7 @@ sealed class ApiCallException(message: String, cause: Throwable?) : Exception(me
 class ApiUnwritableInput(val method: String, cause: IllegalArgumentException) :
     ApiCallException("$method's input is not written as JSON", cause)
 
-/** The server answered with another status than 200 and the API's error body. */
+/** The server answered with another status than 200 and the schema's error body. */
 class ApiRefused(val method: String, val status: Int, val error: ErrorBody) :
     ApiCallException("$method was answered $status: $error", null)
 

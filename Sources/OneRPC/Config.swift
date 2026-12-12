@@ -43,7 +43,34 @@ public struct Refusal: Error, Equatable, CustomStringConvertible {
     description = "OneRPC: " + what
   }
 
-  init(_ what: String, file: String, line: Int) {
-    self.init("\(file):\(line): \(what)")
+  /// Every fault found, one per line, by its file's path and its line; those of the schema as a whole come last.
+  init(_ faults: [Fault]) {
+    let inOrder = faults.enumerated().sorted { first, second in
+      let (a, b) = (first.element, second.element)
+      guard let fileA = a.file else { return b.file == nil && first.offset < second.offset }
+      guard let fileB = b.file else { return true }
+      return (fileA, a.line, first.offset) < (fileB, b.line, second.offset)
+    }
+    description = inOrder.map { Refusal($0.element.text).description }.joined(separator: "\n")
+  }
+}
+
+/// One thing refused: of a file's line, or with no file of the Config or of the schema as a whole.
+struct Fault: Equatable {
+  let file: String?
+  let line: Int
+  /// With its place before it: "Schema/A.swift:3: A.b has …".
+  let text: String
+
+  init(_ what: String) {
+    file = nil
+    line = 0
+    text = what
+  }
+
+  init(_ what: String, file: String, line: Int, column: Int? = nil) {
+    self.file = file
+    self.line = line
+    text = "\(file):\(line):\(column.map { "\($0):" } ?? "") \(what)"
   }
 }

@@ -1,6 +1,6 @@
 private func kotlinType(_ type: FieldType) -> String {
   switch type {
-  // in full: a struct of the API may be named Instant
+  // in full: a schema struct may be named Instant
   case .time: "kotlin.time.Instant?"
   case .value(let value): kotlinType(value)
   }
@@ -13,8 +13,6 @@ private func kotlinType(_ type: Wire) -> String {
   case .int, .int64: "Long"
   case .double: "Double"
   case .list(let inner): "List<" + kotlinType(inner) + ">"
-  // Kotlin has one null: a second ? is a warning its compiler gives
-  case .optional(.optional(let inner)): kotlinType(.optional(inner))
   case .optional(let inner): kotlinType(inner) + "?"
   case .structure(let name): name
   }
@@ -142,7 +140,7 @@ func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFol
     class ApiUnwritableInput(val method: String, cause: IllegalArgumentException) :
         ApiCallException("$method's input is not written as JSON", cause)
 
-    /** The server answered with another status than 200 and the API's error body. */
+    /** The server answered with another status than 200 and the schema's error body. */
     class ApiRefused(val method: String, val status: Int, val error: \(schema.errorBody)) :
         ApiCallException("$method was answered $status: $error", null)
 

@@ -246,7 +246,7 @@ private func clientTypes(errorBody: String) -> String {
       case unwritableInput(method: String, why: String)
       /// No answer came: what send threw.
       case notSent(method: String, failure: Failure)
-      /// The server answered with another status than 200 and the API's error body.
+      /// The server answered with another status than 200 and the schema's error body.
       case refused(method: String, status: Int, error: API.\#(errorBody))
       /// The body is not JSON of what its status says it holds: a 200's the method's output, another's the error body.
       case unreadableAnswer(method: String, response: APIResponse, why: String)

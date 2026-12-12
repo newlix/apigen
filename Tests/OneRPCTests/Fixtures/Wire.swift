@@ -29,7 +29,7 @@ struct Shelf {
   var slots: [Note?]
   var labels: [String]?
   var opened: Date?
-  var subtitle: String??
+  var aliases: [String?]?
 }
 
 enum PutNote: SignedIn {

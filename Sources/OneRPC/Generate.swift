@@ -22,11 +22,12 @@ struct CheckedConfig {
   }
 }
 
-func generated(_ config: CheckedConfig, sources: [String: String]) throws(Refusal)
-  -> [String: String]
+/// notUTF8 names the schema's files that are no text: each is refused, and what it would declare is not missed.
+func generated(_ config: CheckedConfig, sources: [String: String], notUTF8: [String])
+  throws(Refusal) -> [String: String]
 {
   let files = sources.sorted { $0.key < $1.key }.map { (file: $0.key, text: $0.value) }
-  let found = try schema(sources: files, schemaFolder: config.schemaFolder)
+  let found = try schema(sources: files, notUTF8: notUTF8, schemaFolder: config.schemaFolder)
   var written = [
     config.apiPath: swiftText(
       found, pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder)
@@ -59,6 +60,13 @@ func lowercasingFirst(_ name: String) -> String {
 }
 
 func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
+  var refused: [String: String] = [:]
+  // the first fault of a value is the one told: a later check of it reads what that one refused
+  func refuse(_ name: String, _ text: String) {
+    if refused[name] == nil {
+      refused[name] = text
+    }
+  }
   var folders = [
     (name: "schemaFolder", folder: config.schemaFolder, write: "the schema's folder, \"Schema/\""),
     (
@@ -92,10 +100,10 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
       ))
   }
   for (name, value, write) in folders + names where value.isEmpty {
-    throw Refusal("\(name) is \"\"; write \(write)")
+    refuse(name, "\(name) is \"\"; write \(write)")
   }
   for (name, folder, write) in folders where !folder.hasSuffix("/") {
-    throw Refusal("\(name) \"\(folder)\" does not end in /; write \(write)")
+    refuse(name, "\(name) \"\(folder)\" does not end in /; write \(write)")
   }
   var swiftFolders = [
     (name: "swiftFolder", folder: config.swiftFolder, compiledBy: "the server and the apps compile")
@@ -104,12 +112,14 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
     swiftFolders.append(
       (name: "server.folder", folder: server.folder, compiledBy: "the server alone compiles"))
     if !isIdentifier(server.apiModule) {
-      throw Refusal(
+      refuse(
+        "server.apiModule",
         "server.apiModule \"\(server.apiModule)\" is not a module's name, a letter then letters, digits and _; write the module that compiles \(apiFileName), \"API\""
       )
     }
-    if parts(of: server.folder) == parts(of: config.swiftFolder) {
-      throw Refusal(
+    if refused["swiftFolder"] == nil, parts(of: server.folder) == parts(of: config.swiftFolder) {
+      refuse(
+        "server.folder",
         "server.folder \"\(server.folder)\" is swiftFolder, which the apps compile; write the folder of a server's module that imports \(server.apiModule)"
       )
     }
@@ -119,7 +129,8 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
     let names = kotlin.package.split(separator: ".", omittingEmptySubsequences: false).map(
       String.init)
     if !names.allSatisfy({ isIdentifier($0) && !kotlinKeywords.contains($0) }) {
-      throw Refusal(
+      refuse(
+        "kotlin.package",
         "kotlin.package \"\(kotlin.package)\" is not names joined by dots, \"app.api\", each a letter then letters, digits and _, and no word Kotlin reserves"
       )
     }
@@ -128,7 +139,7 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
     )
   }
   let schemaParts = parts(of: config.schemaFolder)
-  for (name, folder, compiledBy) in swiftFolders {
+  for (name, folder, compiledBy) in swiftFolders where refused["schemaFolder"] == nil {
     let folderParts = parts(of: folder)
     // a schemaFolder of .. alone holds root, and all that leaves root by no more .. than it has
     let isInside =
@@ -136,32 +147,44 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
       ? folderParts.prefix { $0 == ".." }.count <= schemaParts.count
       : folderParts.starts(with: schemaParts)
     if isInside {
-      throw Refusal(
+      refuse(
+        name,
         "\(name) \"\(folder)\" is inside schemaFolder \"\(config.schemaFolder)\", where its file would be read as schema; write a folder \(compiledBy)"
       )
     }
   }
   let prefix = config.pathPrefix
   let prefixFolders = prefix.split(separator: "/").map(String.init)
+  let written = prefixFolders.map { $0 + "/" }.joined()
   if let odd = prefixFolders.first(where: { folder in
     folder == "." || folder == ".."
       || !folder.allSatisfy { (identifierCharacters + "-.").contains($0) }
   }) {
-    throw Refusal(
+    refuse(
+      "pathPrefix",
       "pathPrefix \"\(prefix)\" has the folder \"\(odd)\"; a folder of it is letters, digits, - _ and ."
     )
-  }
-  let written = prefixFolders.map { $0 + "/" }.joined()
-  if prefix != written {
-    throw Refusal(
+  } else if prefix != written {
+    refuse(
+      "pathPrefix",
       "pathPrefix \"\(prefix)\" is written \"\(written)\": relative to the server's base URL, each folder ending in a slash"
     )
+  }
+  let faults = configValues.compactMap { name in refused[name].map { Fault($0) } }
+  guard faults.isEmpty else {
+    throw Refusal(faults)
   }
   return CheckedConfig(
     pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder,
     apiPath: config.swiftFolder + apiFileName, kotlin: kotlinFile,
     server: config.server.map { ($0.folder + serverFileName, $0.apiModule) })
 }
+
+/// A Config's values in the order it declares them, the order their faults are told in.
+private let configValues = [
+  "pathPrefix", "schemaFolder", "swiftFolder", "kotlin.sourceRoot", "kotlin.package",
+  "server.folder", "server.apiModule",
+]
 
 private let apiFileName = "API.generated.swift"
 private let serverFileName = "API.server.generated.swift"
@@ -190,8 +213,8 @@ private func parts(of path: String) -> [String] {
 
 public func generate(_ config: Config, root: URL) throws -> [String: String] {
   let checked = try checked(config)
-  let sources = try schemaSources(root: root, schemaFolder: checked.schemaFolder)
-  return try generated(checked, sources: sources)
+  let (sources, notUTF8) = try schemaSources(root: root, schemaFolder: checked.schemaFolder)
+  return try generated(checked, sources: sources, notUTF8: notUTF8)
 }
 
 public func write(_ config: Config, root: URL) throws {
@@ -218,7 +241,9 @@ public func staleFiles(_ config: Config, root: URL) throws -> [String] {
   return paths.sorted()
 }
 
-private func schemaSources(root: URL, schemaFolder name: String) throws -> [String: String] {
+private func schemaSources(root: URL, schemaFolder name: String) throws
+  -> (sources: [String: String], notUTF8: [String])
+{
   let folder = root.appending(path: name)
   var isFolder: ObjCBool = false
   guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder),
@@ -229,16 +254,17 @@ private func schemaSources(root: URL, schemaFolder name: String) throws -> [Stri
     )
   }
   var sources: [String: String] = [:]
-  // sorted: file systems list in different orders, and the file refused is the same on each
-  for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path).sorted()
+  var notUTF8: [String] = []
+  for path in try FileManager.default.subpathsOfDirectory(atPath: folder.path)
   where path.hasSuffix(".swift") {
     let file = folder.appending(path: path)
     guard try file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory != true else { continue }
     let data = try Data(contentsOf: file)
-    guard let text = String(data: data, encoding: .utf8) else {
-      throw Refusal("the file is not UTF-8 text", file: name + path, line: 1)
+    if let text = String(data: data, encoding: .utf8) {
+      sources[name + path] = text
+    } else {
+      notUTF8.append(name + path)
     }
-    sources[name + path] = text
   }
-  return sources
+  return (sources, notUTF8)
 }

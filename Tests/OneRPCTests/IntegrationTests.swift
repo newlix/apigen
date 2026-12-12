@@ -27,7 +27,7 @@ func integrationSources() throws -> [(file: String, text: String)] {
 }
 
 func integrationSchema() throws -> Schema {
-  try schema(sources: try integrationSources(), schemaFolder: schemaFolder)
+  try schema(sources: try integrationSources(), notUTF8: [], schemaFolder: schemaFolder)
 }
 
 /// The first field of struct Probe, declared by probe beside the integration schema and held by a method.
@@ -35,7 +35,7 @@ private func probedField(_ probe: String) throws -> Field? {
   let method = "\nenum ProbeIt: SignedOut { struct Input { var probe: Probe }; struct Output {} }"
   let found = try schema(
     sources: try integrationSources() + [(schemaFolder + "Probe.swift", probe + method)],
-    schemaFolder: schemaFolder)
+    notUTF8: [], schemaFolder: schemaFolder)
   return found.structures.first { $0.name == "Probe" }?.fields.first
 }
 
@@ -194,6 +194,7 @@ struct IntegrationTests {
     for leaf in leaves {
       for type in [
         leaf, leaf + "?", "[\(leaf)]", leaf + "??", "[\(leaf)]?", "[\(leaf)?]", "[[\(leaf)]]",
+        "[\(leaf)?]?",
       ] {
         let probe = "import Foundation\nstruct Probe { var x: \(type) }"
         guard let probed = try? probedField(probe) else {
@@ -208,14 +209,14 @@ struct IntegrationTests {
     }
     #expect(
       taken == [
-        "String", "String?", "[String]", "String??", "[String]?", "[String?]", "[[String]]",
-        "Bool", "Bool?", "[Bool]", "Bool??", "[Bool]?", "[Bool?]", "[[Bool]]",
-        "Int", "Int?", "[Int]", "Int??", "[Int]?", "[Int?]", "[[Int]]",
-        "Int64", "Int64?", "[Int64]", "Int64??", "[Int64]?", "[Int64?]", "[[Int64]]",
-        "Double", "Double?", "[Double]", "Double??", "[Double]?", "[Double?]", "[[Double]]",
+        "String", "String?", "[String]", "[String]?", "[String?]", "[[String]]", "[String?]?",
+        "Bool", "Bool?", "[Bool]", "[Bool]?", "[Bool?]", "[[Bool]]", "[Bool?]?",
+        "Int", "Int?", "[Int]", "[Int]?", "[Int?]", "[[Int]]", "[Int?]?",
+        "Int64", "Int64?", "[Int64]", "[Int64]?", "[Int64?]", "[[Int64]]", "[Int64?]?",
+        "Double", "Double?", "[Double]", "[Double]?", "[Double?]", "[[Double]]", "[Double?]?",
         "Date?",
-        "Note", "Note?", "[Note]", "Note??", "[Note]?", "[Note?]", "[[Note]]",
-        "Extra", "Extra?", "[Extra]", "Extra??", "[Extra]?", "[Extra?]", "[[Extra]]",
+        "Note", "Note?", "[Note]", "[Note]?", "[Note?]", "[[Note]]", "[Note?]?",
+        "Extra", "Extra?", "[Extra]", "[Extra]?", "[Extra?]", "[[Extra]]", "[Extra?]?",
       ])
     let isNestedTwoDeep = try wire.structures.contains { outer in
       try outer.fields.contains { field in

@@ -89,7 +89,7 @@ public enum API {
         public var slots: [Note?]
         public var labels: [String]?
         public var opened: Foundation.Date?
-        public var subtitle: String??
+        public var aliases: [String?]?
 
         public init(
             name: String = "",
@@ -102,7 +102,7 @@ public enum API {
             slots: [Note?] = [],
             labels: [String]? = nil,
             opened: Foundation.Date? = nil,
-            subtitle: String?? = nil
+            aliases: [String?]? = nil
         ) {
             self.name = name
             self.notes = notes
@@ -114,7 +114,7 @@ public enum API {
             self.slots = slots
             self.labels = labels
             self.opened = opened
-            self.subtitle = subtitle
+            self.aliases = aliases
         }
 
         enum CodingKeys: String, CodingKey {
@@ -128,7 +128,7 @@ public enum API {
             case slots = "slots"
             case labels = "labels"
             case opened = "opened"
-            case subtitle = "subtitle"
+            case aliases = "aliases"
         }
     }
 
@@ -331,7 +331,7 @@ extension API.Shelf {
             slots: c.decodeIfPresent([API.Note?].self, forKey: .slots) ?? [],
             labels: c.decodeIfPresent([String].self, forKey: .labels),
             opened: c.time(forKey: .opened),
-            subtitle: c.decodeIfPresent(String?.self, forKey: .subtitle)
+            aliases: c.decodeIfPresent([String?].self, forKey: .aliases)
         )
     }
 
@@ -348,7 +348,7 @@ extension API.Shelf {
         try c.encode(self.slots, forKey: .slots)
         try c.encodeIfPresent(self.labels, forKey: .labels)
         try c.encode(time: self.opened, forKey: .opened)
-        try c.encodeIfPresent(self.subtitle, forKey: .subtitle)
+        try c.encodeIfPresent(self.aliases, forKey: .aliases)
     }
 }
 
@@ -499,7 +499,7 @@ public enum APICallError<Failure: Error>: Error {
     case unwritableInput(method: String, why: String)
     /// No answer came: what send threw.
     case notSent(method: String, failure: Failure)
-    /// The server answered with another status than 200 and the API's error body.
+    /// The server answered with another status than 200 and the schema's error body.
     case refused(method: String, status: Int, error: API.ErrorBody)
     /// The body is not JSON of what its status says it holds: a 200's the method's output, another's the error body.
     case unreadableAnswer(method: String, response: APIResponse, why: String)

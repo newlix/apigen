@@ -13,6 +13,9 @@
     ],
     "shelves": [
       {
+        "aliases": [
+          "ListShelves.Output.shelves[0].aliases[0]"
+        ],
         "heights": [
           59.333333333333336
         ],
@@ -105,7 +108,6 @@
             "words": 9007199254741205
           }
         ],
-        "subtitle": "ListShelves.Output.shelves[0].subtitle",
         "top": {
           "body": "ListShelves.Output.shelves[0].top.body",
           "due": 1797404675055,
@@ -193,6 +195,9 @@
   },
   "PutDraft.Output": {
     "shelf": {
+      "aliases": [
+        "PutDraft.Output.shelf.aliases[0]"
+      ],
       "heights": [
         58.333333333333336
       ],
@@ -285,7 +290,6 @@
           "words": 9007199254741203
         }
       ],
-      "subtitle": "PutDraft.Output.shelf.subtitle",
       "top": {
         "body": "PutDraft.Output.shelf.top.body",
         "due": 1797396756054,
@@ -344,6 +348,9 @@
   },
   "PutNote.Output": {
     "shelf": {
+      "aliases": [
+        "PutNote.Output.shelf.aliases[0]"
+      ],
       "heights": [
         58.333333333333336
       ],
@@ -436,7 +443,6 @@
           "words": 9007199254741203
         }
       ],
-      "subtitle": "PutNote.Output.shelf.subtitle",
       "top": {
         "body": "PutNote.Output.shelf.top.body",
         "due": 1797396756054,
@@ -466,6 +472,9 @@
     }
   },
   "Shelf": {
+    "aliases": [
+      "Shelf.aliases[0]"
+    ],
     "heights": [
       57.333333333333336
     ],
@@ -558,7 +567,6 @@
         "words": 9007199254741201
       }
     ],
-    "subtitle": "Shelf.subtitle",
     "top": {
       "body": "Shelf.top.body",
       "due": 1797388837053,

@@ -6,30 +6,22 @@ struct StructDeclaration {
   let name: String
   let file: String
   let line: Int
-  /// Inside another declaration: a struct, a namespace enum, a method's Input.
-  var isNested = false
   var inherited: [String] = []
+  /// The stored properties that are no static one: a field each, also one whose writing is refused.
   var properties: [Property] = []
   var codingKeys: [KeyCase]?
-  var problems: [Problem] = []
 }
 
-/// An enum that inherits something at a file's top level, or a marker anywhere, or holds a struct Input or Output.
+/// An enum at a file's top level that inherits a marker.
 struct MethodDeclaration {
   let name: String
   let file: String
   let line: Int
-  var isNested = false
-  var inherited: [String] = []
+  /// nil when it inherits more than its one marker, which is refused where it is read.
+  var marker: Marker?
   /// Named "<method>.Input" and "<method>.Output".
   var input: StructDeclaration?
   var output: StructDeclaration?
-  var problems: [Problem] = []
-}
-
-struct Problem {
-  let line: Int
-  let text: String
 }
 
 struct Property {
@@ -74,6 +66,23 @@ indirect enum WrittenType: Equatable {
     }
   }
 
+  /// Every name written in it that is no type of Swift's own.
+  var names: [String] {
+    switch self {
+    case .named(let name): [name]
+    case .optional(let inner), .list(let inner): inner.names
+    case .string, .bool, .int, .int64, .double, .date, .other: []
+    }
+  }
+
+  var hasOptionalOfOptional: Bool {
+    switch self {
+    case .optional(.optional): true
+    case .optional(let inner), .list(let inner): inner.hasOptionalOfOptional
+    case .string, .bool, .int, .int64, .double, .date, .named, .other: false
+    }
+  }
+
   private init(name: String) {
     switch name {
     case "String": self = .string
@@ -87,166 +96,312 @@ indirect enum WrittenType: Equatable {
   }
 }
 
+/// What one file declares at its top level, and the faults of how it is written.
 struct Declarations {
   var structs: [StructDeclaration] = []
   var methods: [MethodDeclaration] = []
-  var extensions: [Extension] = []
+  var faults: [Fault] = []
+  /// The names of what is refused as a whole. A field may name one: it is then not said to be declared nowhere.
+  var refusedNames: Set<String> = []
+  var hidden = Hidden()
 }
 
-struct Extension {
-  /// The last name of the type it extends, which is how a struct outside the methods is found.
-  let name: String
-  /// The whole type as written: Scope.Note.
-  let written: String
-  let file: String
-  let line: Int
-}
+/// What a declaration refused as a whole, or a file that is not read, may be: the schema is then not said to
+/// lack it.
+struct Hidden {
+  var method = false
+  var errorBody = false
+  /// What holds fields, and so reaches structs.
+  var holder = false
+  /// A declaration of any name.
+  var names = false
 
-func declarations(in source: String, file: String) throws(Refusal) -> Declarations {
-  let tree = Parser.parse(source: source)
-  let collector = Collector(file: file, tree: tree)
-  if let first = ParseDiagnosticsGenerator.diagnostics(for: tree).first {
-    let place = first.location(converter: collector.lines)
-    throw Refusal("\(file):\(place.line):\(place.column): \(first.message)")
+  static let everything = Hidden(method: true, errorBody: true, holder: true, names: true)
+
+  mutating func formUnion(_ other: Hidden) {
+    method = method || other.method
+    errorBody = errorBody || other.errorBody
+    holder = holder || other.holder
+    names = names || other.names
   }
-  collector.walk(tree)
-  return collector.found
 }
 
-private final class Collector: SyntaxVisitor {
+/// A file that does not parse is refused by its first diagnostic alone: the later ones follow from it.
+func declarations(in source: String, file: String) -> Declarations {
+  let tree = Parser.parse(source: source)
+  var reader = Reader(file: file, lines: SourceLocationConverter(fileName: file, tree: tree))
+  if let first = ParseDiagnosticsGenerator.diagnostics(for: tree).first {
+    let place = first.location(converter: reader.lines)
+    reader.found.faults.append(
+      Fault(first.message, file: file, line: place.line, column: place.column))
+    reader.found.hidden = .everything
+    return reader.found
+  }
+  for statement in tree.statements {
+    reader.read(topLevel: statement.item)
+  }
+  return reader.found
+}
+
+private struct Reader {
   let file: String
   let lines: SourceLocationConverter
   var found = Declarations()
 
-  init(file: String, tree: SourceFileSyntax) {
-    self.file = file
-    lines = SourceLocationConverter(fileName: file, tree: tree)
-    super.init(viewMode: .sourceAccurate)
+  private func line(of node: some SyntaxProtocol) -> Int {
+    node.startLocation(converter: lines).line
   }
 
-  override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind {
-    found.structs.append(declaration(of: node, named: node.name.text))
-    return .visitChildren
+  private mutating func fault(_ text: String, line: Int) {
+    found.faults.append(Fault(text, file: file, line: line))
   }
 
-  private func declaration(of node: StructDeclSyntax, named name: String) -> StructDeclaration {
-    var declared = StructDeclaration(name: name, file: file, line: line(of: node.structKeyword))
-    declared.isNested = !isAtTopLevel(node)
-    declared.inherited = inherited(node.inheritanceClause)
-    if node.genericParameterClause != nil {
-      declared.problems.append(
-        Problem(
-          line: declared.line,
-          text: "\(declared.name) is generic; the apps read a struct whose every field has one type"
-        ))
-    }
-    for member in node.memberBlock.members {
-      read(member.decl, into: &declared)
-    }
-    return declared
+  private mutating func fault(_ text: String, at node: some SyntaxProtocol) {
+    fault(text, line: line(of: node))
   }
 
   private func inherited(_ clause: InheritanceClauseSyntax?) -> [String] {
     clause?.inheritedTypes.map(\.type.trimmedDescription) ?? []
   }
 
-  private func isAtTopLevel(_ node: some SyntaxProtocol) -> Bool {
-    node.parent?.parent?.parent?.is(SourceFileSyntax.self) == true
+  private func hasMarker(_ inherited: [String]) -> Bool {
+    inherited.contains { Marker(rawValue: $0) != nil }
   }
 
-  override func visit(_ node: EnumDeclSyntax) -> SyntaxVisitorContinueKind {
-    let isAtTopLevel = isAtTopLevel(node)
-    let inherited = inherited(node.inheritanceClause)
-    let structs = node.memberBlock.members.compactMap { $0.decl.as(StructDeclSyntax.self) }
-    let holdsItsTypes = structs.contains { ["Input", "Output"].contains($0.name.text) }
-    let isMarked = inherited.contains { Marker(rawValue: $0) != nil }
-    guard isMarked || holdsItsTypes || (isAtTopLevel && !inherited.isEmpty) else {
-      return .visitChildren
+  private let topRule =
+    "the schema's top level holds import lines, schema structs, struct Name { var field: Type }, and methods, \(Marker.written(for: "Name"))"
+
+  mutating func read(topLevel item: CodeBlockItemSyntax.Item) {
+    guard case .decl(let declaration) = item else {
+      fault(unread("the code \(quoted(item))"), at: item)
+      return
     }
+    if declaration.is(ImportDeclSyntax.self) {
+      return
+    }
+    if let node = declaration.as(StructDeclSyntax.self) {
+      read(topLevel: node)
+    } else if let node = declaration.as(EnumDeclSyntax.self) {
+      read(topLevel: node)
+    } else if let node = declaration.as(ClassDeclSyntax.self) {
+      refuse("a class", named: node.name.text, inherited(node.inheritanceClause), at: node)
+    } else if let node = declaration.as(ActorDeclSyntax.self) {
+      refuse("an actor", named: node.name.text, inherited(node.inheritanceClause), at: node)
+    } else if let node = declaration.as(ProtocolDeclSyntax.self) {
+      refuse("a protocol", named: node.name.text, inherited(node.inheritanceClause), at: node)
+    } else if let node = declaration.as(ExtensionDeclSyntax.self) {
+      let extended = node.extendedType.trimmedDescription
+      fault(
+        unread("the extension of \(extended)")
+          + ", and declare a CodingKeys enum inside its struct",
+        at: node)
+    } else if let node = declaration.as(TypeAliasDeclSyntax.self) {
+      found.refusedNames.insert(node.name.text)
+      fault(unread("the typealias \(node.name.text)"), at: node)
+    } else if let node = declaration.as(FunctionDeclSyntax.self) {
+      fault(unread("the function \(node.name.text)"), at: node)
+    } else if let node = declaration.as(VariableDeclSyntax.self) {
+      let names = node.bindings.map(\.pattern.trimmedDescription).joined(separator: ", ")
+      fault(unread("\(node.bindingSpecifier.text) \(names)"), at: node)
+    } else {
+      fault(unread("the code \(quoted(declaration))"), at: declaration)
+    }
+  }
+
+  private func unread(_ what: String) -> String {
+    "\(what) is at the schema's top level, where nothing reads it; \(topRule); take it out"
+  }
+
+  /// The node's first line up to its body, between backticks.
+  private func quoted(_ node: some SyntaxProtocol) -> String {
+    let start = node.trimmedDescription.prefix { $0 != "{" && $0 != "\n" }
+    return "`\(start.trimmingCharacters(in: .whitespaces))`"
+  }
+
+  private mutating func refuse(
+    _ kind: String, named name: String, _ inherited: [String], at node: some SyntaxProtocol
+  ) {
+    found.refusedNames.insert(name)
+    found.hidden.holder = true
+    let after = inherited.joined(separator: ", ")
+    if hasMarker(inherited) {
+      found.hidden.method = true
+      fault(
+        "\(name) is \(kind) written : \(after); a method is an enum, \(Marker.written(for: name))",
+        at: node)
+    } else if inherited.contains("Error") {
+      found.hidden.errorBody = true
+      fault(
+        "\(name) is \(kind) written : \(after); the schema's error body is a struct, struct \(name): Error { var code: String }",
+        at: node)
+    } else {
+      fault(
+        "\(name) is \(kind); \(topRule); write it as a schema struct, struct \(name) { var field: Type }, or take it out",
+        at: node)
+    }
+  }
+
+  private mutating func read(topLevel node: StructDeclSyntax) {
     let name = node.name.text
-    var declared = MethodDeclaration(name: name, file: file, line: line(of: node.enumKeyword))
-    declared.isNested = !isAtTopLevel
-    declared.inherited = inherited
-    if node.genericParameterClause != nil {
-      declared.problems.append(
-        Problem(line: declared.line, text: "\(name) is generic; \(methodRule)"))
+    if hasMarker(inherited(node.inheritanceClause)) {
+      refuse("a struct", named: name, inherited(node.inheritanceClause), at: node.structKeyword)
+    } else {
+      found.structs.append(structDeclared(node, named: name))
     }
+  }
+
+  private mutating func structDeclared(_ node: StructDeclSyntax, named name: String)
+    -> StructDeclaration
+  {
+    var declared = StructDeclaration(name: name, file: file, line: line(of: node.structKeyword))
+    declared.inherited = inherited(node.inheritanceClause)
+    if let generic = node.genericParameterClause?.trimmedDescription {
+      fault(
+        "\(name) is written with generic parameters, \(name)\(generic); take \(generic) out and write each field's own type",
+        line: declared.line)
+    }
+    var keysLine: Int?
     for member in node.memberBlock.members {
-      let line = line(of: member)
-      guard let held = member.decl.as(StructDeclSyntax.self),
-        ["Input", "Output"].contains(held.name.text)
-      else {
-        let outside =
-          member.decl.as(StructDeclSyntax.self).map {
-            "; declare \($0.name.text) outside the method"
-          } ?? ""
-        declared.problems.append(
-          Problem(
-            line: line,
-            text: "\(name) has \(description(of: member.decl)); \(methodRule)\(outside)"))
+      read(member.decl, into: &declared, keysLine: &keysLine)
+    }
+    return declared
+  }
+
+  /// A struct or a method inside another declaration, where no name finds it.
+  private mutating func refuseNested(
+    _ name: String, _ inherited: [String], inside owner: String, at node: some SyntaxProtocol
+  ) {
+    found.refusedNames.insert(name)
+    found.hidden.holder = true
+    found.hidden.method = found.hidden.method || hasMarker(inherited)
+    found.hidden.errorBody = found.hidden.errorBody || inherited.contains("Error")
+    fault("\(name) is declared inside \(owner); declare it at the top level", at: node)
+  }
+
+  private mutating func refuseNested(_ node: StructDeclSyntax, inside owner: String) {
+    refuseNested(
+      node.name.text, inherited(node.inheritanceClause), inside: owner, at: node.structKeyword)
+  }
+
+  private mutating func read(topLevel node: EnumDeclSyntax) {
+    let name = node.name.text
+    let inherited = inherited(node.inheritanceClause)
+    let line = line(of: node.enumKeyword)
+    let written =
+      "enum \(name)" + (inherited.isEmpty ? "" : ": " + inherited.joined(separator: ", "))
+    let whoCalls =
+      "\(name) is written \(written); a method says who calls it, \(Marker.written(for: name))"
+    let members = node.memberBlock.members.map(\.decl)
+    let structs = members.compactMap { $0.as(StructDeclSyntax.self) }
+    guard hasMarker(inherited) else {
+      found.refusedNames.insert(name)
+      if inherited == ["Error"] {
+        found.hidden.errorBody = true
+        fault(
+          "\(name) is an enum written : Error; the schema's error body is a struct, struct \(name): Error { var code: String }",
+          line: line)
+      } else if structs.contains(where: { ["Input", "Output"].contains($0.name.text) }) {
+        found.hidden.method = true
+        found.hidden.holder = true
+        fault(whoCalls, line: line)
+      } else {
+        fault(
+          "\(name) is written \(written); the schema's only enums are methods, \(Marker.written(for: name)), and a field holds no enum: write a field of \(name) as String and take the enum out",
+          line: line)
+        for held in structs {
+          refuseNested(held, inside: name)
+        }
+        for held in members.compactMap({ $0.as(EnumDeclSyntax.self) }) {
+          let markers = self.inherited(held.inheritanceClause)
+          if hasMarker(markers) {
+            refuseNested(held.name.text, markers, inside: name, at: held.enumKeyword)
+          }
+        }
+      }
+      return
+    }
+    var declared = MethodDeclaration(name: name, file: file, line: line)
+    if inherited.count == 1 {
+      declared.marker = Marker(rawValue: inherited[0])
+    } else {
+      fault(whoCalls, line: line)
+    }
+    if let generic = node.genericParameterClause?.trimmedDescription {
+      fault(
+        "\(name) is written with generic parameters, \(name)\(generic); take \(generic) out",
+        line: line)
+    }
+    var firstLines: [String: Int] = [:]
+    for member in members {
+      guard let held = member.as(StructDeclSyntax.self) else {
+        fault(
+          "\(name) has \(description(of: member)); a method is written \(Marker.written(for: "Name")), and holds struct Input and struct Output, nothing else; \(removal(of: member))",
+          at: member)
         continue
       }
-      let type = declaration(of: held, named: "\(name).\(held.name.text)")
-      let isInput = held.name.text == "Input"
-      if (isInput ? declared.input : declared.output) != nil {
-        declared.problems.append(
-          Problem(line: line, text: "\(name) declares \(held.name.text) twice"))
-      } else if isInput {
+      let part = held.name.text
+      guard ["Input", "Output"].contains(part) else {
+        refuseNested(held, inside: name)
+        continue
+      }
+      let partLine = self.line(of: held.structKeyword)
+      if let first = firstLines[part] {
+        fault(
+          "\(name) declares struct \(part) here and at \(file):\(partLine); take one out",
+          line: first)
+        continue
+      }
+      firstLines[part] = partLine
+      let type = structDeclared(held, named: "\(name).\(part)")
+      if part == "Input" {
         declared.input = type
       } else {
         declared.output = type
       }
-      walk(held.memberBlock)
     }
     found.methods.append(declared)
-    return .skipChildren
   }
 
-  private var methodRule: String {
-    "a method is written \(Marker.written(for: "Name")), and holds struct Input and struct Output, nothing else"
-  }
-
-  override func visit(_ node: ExtensionDeclSyntax) -> SyntaxVisitorContinueKind {
-    let name =
-      node.extendedType.trimmedDescription.split(separator: ".").last.map(String.init) ?? ""
-    found.extensions.append(
-      Extension(
-        name: name, written: node.extendedType.trimmedDescription, file: file, line: line(of: node))
-    )
-    return .visitChildren
-  }
-
-  private func line(of node: some SyntaxProtocol) -> Int {
-    node.startLocation(converter: lines).line
-  }
-
-  private func read(_ member: DeclSyntax, into declared: inout StructDeclaration) {
+  private mutating func read(
+    _ member: DeclSyntax, into declared: inout StructDeclaration, keysLine: inout Int?
+  ) {
     let name = declared.name
-    func problem(_ text: String) {
-      declared.problems.append(Problem(line: line(of: member), text: text))
-    }
     if let variable = member.as(VariableDeclSyntax.self) {
       read(variable, into: &declared)
     } else if let keys = member.as(EnumDeclSyntax.self), keys.name.text == "CodingKeys" {
+      if let first = keysLine {
+        fault(
+          "\(name) declares CodingKeys here and at \(file):\(line(of: member)); take one out",
+          line: first)
+        return
+      }
+      keysLine = line(of: member)
       let isOfStrings = keys.inheritanceClause?.inheritedTypes.contains {
         $0.type.trimmedDescription == "String"
       }
-      if isOfStrings != true {
-        problem(
-          "\(name)'s CodingKeys is not an enum of String raw values; write enum CodingKeys: String, CodingKey"
-        )
+      // its cases are unread, as raw values of another type: each field keeps its own name
+      guard isOfStrings == true else {
+        fault(
+          "\(name)'s CodingKeys is not an enum of String raw values; write enum CodingKeys: String, CodingKey",
+          at: member)
+        return
       }
-      if declared.codingKeys != nil {
-        problem("\(name) declares CodingKeys twice")
-      } else {
-        declared.codingKeys = cases(of: keys, into: &declared)
-      }
+      declared.codingKeys = cases(of: keys, in: name)
     } else if let alias = member.as(TypeAliasDeclSyntax.self), alias.name.text == "CodingKeys" {
-      problem(
-        "\(name) names its CodingKeys by a typealias; declare enum CodingKeys: String, CodingKey in the struct"
-      )
-    } else if !member.is(StructDeclSyntax.self) {
-      problem("\(name) has \(description(of: member)); \(memberRule)")
+      fault(
+        "\(name) names its CodingKeys by a typealias; declare enum CodingKeys: String, CodingKey in the struct",
+        at: member)
+    } else if let held = member.as(StructDeclSyntax.self) {
+      refuseNested(held, inside: name)
+    } else if let held = member.as(EnumDeclSyntax.self) {
+      let held = held.name.text
+      found.refusedNames.insert(held)
+      fault(
+        "\(name) has the enum \(held); \(memberRule), and a field holds no enum: take \(held) out and write a field of it as String",
+        at: member)
+    } else {
+      fault(
+        "\(name) has \(description(of: member)); \(memberRule); \(removal(of: member))", at: member)
     }
   }
 
@@ -255,21 +410,24 @@ private final class Collector: SyntaxVisitor {
       "members under #if"
     } else if let function = member.as(FunctionDeclSyntax.self) {
       "the function \(function.name.text)"
-    } else if let held = member.as(StructDeclSyntax.self) {
-      "the struct \(held.name.text)"
     } else if member.is(EnumCaseDeclSyntax.self) {
       "a case"
     } else if member.is(InitializerDeclSyntax.self) {
       "an init"
     } else {
-      "the member `\(member.trimmedDescription.prefix { $0 != "{" && $0 != "\n" }.trimmingCharacters(in: .whitespaces))`"
+      "the member \(quoted(member))"
     }
   }
 
-  private let memberRule =
-    "a schema struct holds fields (var name: Type), a CodingKeys enum and nested structs, nothing else"
+  private func removal(of member: DeclSyntax) -> String {
+    member.is(IfConfigDeclSyntax.self) ? "write what it holds with no #if" : "take it out"
+  }
 
-  private func read(_ variable: VariableDeclSyntax, into declared: inout StructDeclaration) {
+  private let memberRule =
+    "a schema struct holds fields (var name: Type) and a CodingKeys enum, nothing else"
+
+  private mutating func read(_ variable: VariableDeclSyntax, into declared: inout StructDeclaration)
+  {
     let attributes = variable.attributes.map(\.trimmedDescription)
     let modifiers = variable.modifiers.map(\.trimmedDescription)
     for binding in variable.bindings {
@@ -277,26 +435,34 @@ private final class Collector: SyntaxVisitor {
       let written = binding.pattern.trimmedDescription
       let name = written.filter { $0 != "`" }
       let field = "\(declared.name).\(name)"
-      var problem: String?
       if modifiers.contains("static") {
-        problem = "\(declared.name) has the static property \(name); \(memberRule)"
-      } else if let accessors = binding.accessorBlock?.accessors {
-        problem =
-          isObservers(accessors)
-          ? "\(field) has an observer, which the generated type would not have; write var \(name): Type alone"
-          : "\(declared.name) has the computed property \(name); \(memberRule)"
-      } else if let modifier = modifiers.first {
-        problem =
-          "\(field) is written with \(modifier); a field is written var \(name): Type, and the generated type makes it public"
-      } else if variable.bindingSpecifier.tokenKind != .keyword(.var) {
-        problem =
-          "\(field) is written with \(variable.bindingSpecifier.text); a field is written var \(name): Type"
-      } else if binding.initializer != nil {
-        problem =
-          "\(field) has an initial value; a missing key reads as the type's zero value, so the schema writes none"
+        fault(
+          "\(declared.name) has the static property \(name); \(memberRule); take it out", line: line
+        )
+        continue
       }
-      if let problem {
-        declared.problems.append(Problem(line: line, text: problem))
+      if let accessors = binding.accessorBlock?.accessors {
+        guard isObservers(accessors) else {
+          fault(
+            "\(declared.name) has the computed property \(name); \(memberRule); take it out",
+            line: line)
+          continue
+        }
+        fault(
+          "\(field) has an observer, which the generated type would not have; write var \(name): Type alone",
+          line: line)
+      } else if let modifier = modifiers.first {
+        fault(
+          "\(field) is written with \(modifier); a field is written var \(name): Type, and the generated type makes it public",
+          line: line)
+      } else if variable.bindingSpecifier.tokenKind != .keyword(.var) {
+        fault(
+          "\(field) is written with \(variable.bindingSpecifier.text); a field is written var \(name): Type",
+          line: line)
+      } else if binding.initializer != nil {
+        fault(
+          "\(field) has an initial value; take it out: a missing key reads as the type's zero value",
+          line: line)
       }
       let type = binding.typeAnnotation?.type
       declared.properties.append(
@@ -318,35 +484,31 @@ private final class Collector: SyntaxVisitor {
     }
   }
 
-  private func cases(of keys: EnumDeclSyntax, into declared: inout StructDeclaration) -> [KeyCase] {
-    let enumName = "\(declared.name)'s CodingKeys"
+  private mutating func cases(of keys: EnumDeclSyntax, in owner: String) -> [KeyCase] {
+    let enumName = "\(owner)'s CodingKeys"
     var cases: [KeyCase] = []
     for member in keys.memberBlock.members {
       guard let declaration = member.decl.as(EnumCaseDeclSyntax.self) else {
-        declared.problems.append(
-          Problem(
-            line: line(of: member),
-            text: "\(enumName) has \(description(of: member.decl)); \(keysRule)"))
+        fault("\(enumName) has \(description(of: member.decl)); \(keysRule)", at: member)
         continue
       }
       for element in declaration.elements {
         let name = element.name.text.filter { $0 != "`" }
-        func problem(_ text: String) {
-          declared.problems.append(Problem(line: line(of: element), text: text))
-        }
+        let line = line(of: element)
         if element.parameterClause != nil {
-          problem("\(enumName) has the case \(name) with an associated value; \(keysRule)")
+          fault(
+            "\(enumName) has the case \(name) with an associated value; \(keysRule)", line: line)
         }
-        if cases.contains(where: { $0.name == name }) {
-          problem("\(enumName) declares \(name) twice")
-        }
-        if let raw = element.rawValue?.value {
+        if let first = cases.first(where: { $0.name == name }) {
+          fault(
+            "\(enumName) declares case \(name) here and at \(file):\(line); take one out",
+            line: first.line)
+        } else if let raw = element.rawValue?.value {
           cases.append(
             KeyCase(
-              name: name, jsonName: plainString(raw), rawText: raw.trimmedDescription,
-              line: line(of: element)))
+              name: name, jsonName: plainString(raw), rawText: raw.trimmedDescription, line: line))
         } else {
-          cases.append(KeyCase(name: name, jsonName: name, rawText: "", line: line(of: element)))
+          cases.append(KeyCase(name: name, jsonName: name, rawText: "", line: line))
         }
       }
     }

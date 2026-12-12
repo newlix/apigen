@@ -99,7 +99,7 @@ struct WireTests {
     let used = swiftNames.union(kotlinNames(in: kotlin)).subtracting(schemaNames)
     #expect(
       used.subtracting(takenNames).sorted() == [],
-      "the generated files use these names, and a struct of the API may take them: add each to takenNames in Wire.swift"
+      "the generated files use these names, and a schema struct may take them: add each to takenNames in Wire.swift"
     )
     // Date is what a field's type is read as, and API.Protocol and API.Type are Swift's own syntax; any other name
     // here is one no template uses: take it out of takenNames.
