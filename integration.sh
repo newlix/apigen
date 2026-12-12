@@ -34,7 +34,12 @@ result() {
   SECONDS=0
 }
 
-why() { grep -E '✘|↳|error:' "$1" | head -60; }
+why() {
+  local lines
+  lines=$(grep -E "$2" "$1" | head -60)
+  if [ -n "$lines" ]; then printf '%s\n' "$lines"; else tail -n 20 "$1"; fi
+}
+swift_why() { why "$1" '✘|↳|error:|Test run with'; }
 
 copy() { tar -C "$root" --exclude .build --exclude .gradle --exclude .kotlin --exclude build -cf - "integration/$1" integration/wire.json; }
 
@@ -45,7 +50,7 @@ swift_result() {
     server=$(grep -E "Test run with $server_tests tests in 1 suite passed" "$2"); then
     result "$1" passed "${app#*✔ }; ${server#*✔ }"
   else
-    why "$2"
+    swift_why "$2"
     result "$1" failed "the $wire_tests wire tests, the $client_tests client tests and the $server_tests server tests did not all run and pass"
   fi
 }
@@ -60,7 +65,7 @@ else
     grep -Eq 'Test run with 1 test in .* passed' "$work/generated.out"; then
     result generated passed "integration/ holds what the module writes now"
   else
-    why "$work/generated.out"
+    swift_why "$work/generated.out"
     result generated failed "integration/ is stale, or the module's test of it did not run"
   fi
   if mkdir "$work/linux" && copy swift | tar -C "$work/linux" -xf -; then
@@ -77,7 +82,7 @@ else
       grep -q "does not conform to protocol 'APIFailure'" "$work/unhandled.out"; then
       result "swift (unhandled method)" passed "a handler with no function for a method, or a failure with no body for an unanswered request, does not compile"
     else
-      why "$work/unhandled.out"
+      swift_why "$work/unhandled.out"
       result "swift (unhandled method)" failed "the build failed, and not with all three of: APISignedOutHandler, APISignedInHandler and APIFailure not conformed to"
     fi
   else
@@ -106,9 +111,9 @@ else
     grep -q "tests=\"$kotlin_client_tests\" skipped=\"0\" failures=\"0\" errors=\"0\"" "$reports/$kotlin_reports.ApiClientTest.xml" 2>/dev/null; then
     result kotlin passed "$wire_tests wire tests and $kotlin_client_tests client tests ran, 0 failed"
   else
-    grep -E 'FAILED|AssertionError|e: ' "$work/kotlin.out" | head -20
-    # what each failing test wanted and got is in the report alone
-    grep -ho '<failure message="[^"]*"' "$reports"/*.xml 2>/dev/null | head -20
+    why "$work/kotlin.out" 'FAILED|AssertionError|e: |What went wrong'
+    # what each failing test wanted and got, and how many tests each class ran, are in the reports alone
+    grep -ho -e '<failure message="[^"]*"' -e '<testsuite name="[^"]*" tests="[^"]*"' "$reports"/*.xml 2>/dev/null | head -20
     result kotlin failed "the $wire_tests wire tests and the $kotlin_client_tests client tests did not all run and pass"
   fi
 fi

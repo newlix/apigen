@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [ $# -eq 1 ] || { echo "usage: scripts/gate.sh <ssh host of a Mac that runs Swift>" >&2; exit 2; }
+[ "$(uname)" = Linux ] || { echo "scripts/gate.sh runs from Linux and tests on the Mac over ssh; this is $(uname)" >&2; exit 2; }
 mac=$1
 cd "$(dirname "$0")/.."
 PATH=$HOME/.local/share/swiftly/bin:$PATH
