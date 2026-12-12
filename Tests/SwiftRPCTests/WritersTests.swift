@@ -86,7 +86,7 @@ struct WritersTests {
       """,
       """
       public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandler>(
-          to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity
+          to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
       ) async throws -> Data {
 
       """,
@@ -117,7 +117,7 @@ struct WritersTests {
       apiModule: "API", schemaFolder: "Schema/")
     let want = """
       public func apiResponse<SignedIn: APISignedInHandler>(
-          to request: APIRequest, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity
+          to request: APIRequest, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
       ) async throws -> Data {
 
       """

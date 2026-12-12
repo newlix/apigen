@@ -45,7 +45,7 @@ public enum APIRequestError: Error, Equatable, Sendable {
 /// The JSON of the method's output, from the handler the request names. identity is called for a signed-in
 /// method alone, before its input is read, and what it throws is thrown here.
 public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandler>(
-    to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity
+    to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
 ) async throws -> Data {
     switch request {
     case .post(name: "PutNote", let body):

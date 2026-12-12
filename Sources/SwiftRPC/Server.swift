@@ -67,6 +67,8 @@ func serverText(methods: [Method], apiModule: String, schemaFolder: String) -> S
     generics.append("SignedIn: APISignedInHandler")
     handlers.append("signedIn: SignedIn")
     handlers.append("identity: () async throws -> SignedIn.Identity")
+    // without it the closure is sent off the caller's actor, and one that reads the actor's state does not compile
+    handlers.append("isolation: isolated (any Actor)? = #isolation")
   }
   out += """
     /// What the server read of one HTTP request: name is the path after API.pathPrefix.

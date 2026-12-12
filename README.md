@@ -135,7 +135,7 @@ struct SignedIn: APISignedInHandler {
 `apiResponse` answers one request: the server gives it `.post(name:body:)` or `.get(name:)`, the name being the
 path after `API.pathPrefix`, its handlers, and `identity`, which reads who calls from the request and throws when
 nobody is signed in. It calls `identity` for a signed-in method alone, before it reads the input, and returns the
-output as JSON.
+output as JSON. It runs on the caller's actor, so `identity` may read what that actor holds.
 
 ```swift
 let body = try await apiResponse(
@@ -190,7 +190,7 @@ what a failing test wanted and got:
 - Swift: `swift test` in `integration/swift`, on Linux and on the Mac given. The four wire tests: every type decodes
   its sample and encodes it back digit for digit, reads a missing, null or unknown key as its zero values, is built by
   its memberwise init with no argument and with one (an `Int`) as distinct dictionary keys, and writes a time the app
-  made to the millisecond and refuses a text where a time goes. The seven server tests: `apiResponse` answers each
+  made to the millisecond and refuses a text where a time goes. The eight server tests: `apiResponse` answers each
   kind of method from its handler, and throws what `identity` and a handler throw and each `APIRequestError`;
 - unhandled method: on Linux, the server's file with one more method does not compile with the tests' handlers;
 - Kotlin: `./gradlew test` in `integration/kotlin`, the same four wire tests.

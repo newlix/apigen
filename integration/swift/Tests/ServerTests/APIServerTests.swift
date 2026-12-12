@@ -32,6 +32,23 @@ private func response(to request: APIRequest, identity: String? = "ann") async t
   }
 }
 
+private final class Session {
+  var asked = 0
+}
+
+private actor Router {
+  private let session = Session()
+
+  /// identity reads what the actor alone holds, and nothing here is Sendable.
+  func response(to request: APIRequest) async throws -> (body: Data, asked: Int) {
+    let body = try await apiResponse(to: request, signedOut: SignedOut(), signedIn: SignedIn()) {
+      session.asked += 1
+      return "ann"
+    }
+    return (body, session.asked)
+  }
+}
+
 private let note = Data(#"{"note":{"id":"n1"}}"#.utf8)
 
 struct APIServerTests {
@@ -94,5 +111,11 @@ struct APIServerTests {
     await #expect(throws: ShelfIsFull.self) {
       try await response(to: .post(name: "PutNote", body: Data(#"{"shelf":"full"}"#.utf8)))
     }
+  }
+
+  @Test func anActorCallsItWithAnIdentityThatReadsTheActorsOwnState() async throws {
+    let (body, asked) = try await Router().response(to: .post(name: "PutNote", body: note))
+    #expect(try JSONDecoder().decode(API.PutNoteOutput.self, from: body).shelf.name == "ann's n1")
+    #expect(asked == 1)
   }
 }
