@@ -28,6 +28,7 @@ private enum Failure: APIFailure {
 
   static func body(of unanswered: APIUnanswered) -> API.ErrorBody {
     switch unanswered {
+    case .noSuchMethod(name: "HoldsNoNumber"): API.ErrorBody(retryAfter: .infinity)
     case .noSuchMethod(let name): API.ErrorBody(code: "noSuchMethod", message: name)
     case .wrongVerb(let method, let allowed):
       API.ErrorBody(code: "wrongVerb", message: "\(method) is sent as a \(allowed.rawValue)")
@@ -67,16 +68,18 @@ private struct SignedIn: APISignedInHandler {
   }
 }
 
-private func response(to request: APIRequest, identity: String? = "ann") async -> APIResponse {
-  await apiResponse(to: request, signedOut: SignedOut(), signedIn: SignedIn()) {
+private func answered(to request: APIRequest, identity: String? = "ann") async
+  -> APIAnswer<Failure>
+{
+  await apiAnswer(to: request, signedOut: SignedOut(), signedIn: SignedIn()) {
     () throws(Failure) in
     guard let identity else { throw .notSignedIn }
     return identity
   }
 }
 
-private func putNote(onShelf shelf: String) async -> APIResponse {
-  await response(to: .post(name: "PutNote", body: Data(#"{"shelf":"\#(shelf)"}"#.utf8)))
+private func answerToPutNote(onShelf shelf: String) async -> APIAnswer<Failure> {
+  await answered(to: .post(name: "PutNote", body: Data(#"{"shelf":"\#(shelf)"}"#.utf8)))
 }
 
 private func text(_ response: APIResponse) -> String {
@@ -87,12 +90,12 @@ private func refused(_ code: String, message: String = "") -> String {
   #"{"code":"\#(code)","message":"\#(message)","retryAfter":0}"#
 }
 
-/// The generated client with no HTTP between: each request goes to apiResponse as the server would give it.
+/// The generated client with no HTTP between: each request goes to apiAnswer as the server would give it.
 private struct Loopback: APITransport {
   typealias Failure = Never
 
   func send(_ request: APIRequest) async -> APIResponse {
-    await response(to: request)
+    await answered(to: request).response
   }
 }
 
@@ -104,8 +107,8 @@ private actor Router {
   private let session = Session()
 
   /// identity reads what the actor alone holds, and nothing here is Sendable.
-  func response(to request: APIRequest) async -> (answer: APIResponse, asked: Int) {
-    let answer = await apiResponse(to: request, signedOut: SignedOut(), signedIn: SignedIn()) {
+  func answer(to request: APIRequest) async -> (answer: APIAnswer<Failure>, asked: Int) {
+    let answer = await apiAnswer(to: request, signedOut: SignedOut(), signedIn: SignedIn()) {
       () throws(Failure) in
       session.asked += 1
       return "ann"
@@ -133,47 +136,63 @@ struct APIServerTests {
   }
 
   @Test func aSignedInMethodIsAnsweredByItsHandlerWithWhoCalls() async throws {
-    let answer = await response(to: .post(name: "PutNote", body: note))
-    #expect(answer.status == 200)
+    let answer = await answered(to: .post(name: "PutNote", body: note))
+    #expect(answer.response.status == 200)
     #expect(
-      try JSONDecoder().decode(API.PutNote.Output.self, from: answer.body).shelf.name == "ann's n1")
+      try JSONDecoder().decode(API.PutNote.Output.self, from: answer.response.body).shelf.name
+        == "ann's n1")
+    #expect(answer.outcome == .output(method: "PutNote"))
+    #expect(answer.unwritableErrorBody == nil)
   }
 
   @Test func aSignedInMethodIsAnsweredWhatIdentityThrowsBeforeItsInputIsRead() async {
-    let answer = await response(
+    let answer = await answered(
       to: .post(name: "PutNote", body: Data("no JSON".utf8)), identity: nil)
-    #expect(answer.status == 401)
-    #expect(text(answer) == refused("notSignedIn"))
+    #expect(answer.response.status == 401)
+    #expect(text(answer.response) == refused("notSignedIn"))
+    #expect(answer.outcome == .failed(method: "PutNote", .notSignedIn))
+    #expect(answer.unwritableErrorBody == nil)
   }
 
   @Test func aSignedOutMethodIsAnsweredWithNoIdentity() async throws {
-    let post = await response(to: .post(name: "PutDraft", body: note), identity: nil)
-    #expect(post.status == 200)
+    let post = await answered(to: .post(name: "PutDraft", body: note), identity: nil)
+    #expect(post.response.status == 200)
     #expect(
-      try JSONDecoder().decode(API.PutDraft.Output.self, from: post.body).shelf.name
+      try JSONDecoder().decode(API.PutDraft.Output.self, from: post.response.body).shelf.name
         == "draft of n1")
-    let get = await response(to: .get(name: "ListShelves"), identity: nil)
-    #expect(get.status == 200)
+    #expect(post.outcome == .output(method: "PutDraft"))
+    let get = await answered(to: .get(name: "ListShelves"), identity: nil)
+    #expect(get.response.status == 200)
     #expect(
-      try JSONDecoder().decode(API.ListShelves.Output.self, from: get.body).urlPath == "shelves")
+      try JSONDecoder().decode(API.ListShelves.Output.self, from: get.response.body).urlPath
+        == "shelves")
+    #expect(get.outcome == .output(method: "ListShelves"))
   }
 
   @Test(arguments: ["no JSON", #"{"shelf":"full","note":7}"#])
   func aBodyThatIsNotTheInputIsAnswered400AndReachesNoHandler(body: String) async {
-    let answer = await response(to: .post(name: "PutNote", body: Data(body.utf8)))
-    #expect(answer.status == 400)
-    #expect(text(answer) == refused("unreadableInput", message: "PutNote"))
+    let answer = await answered(to: .post(name: "PutNote", body: Data(body.utf8)))
+    #expect(answer.response.status == 400)
+    #expect(text(answer.response) == refused("unreadableInput", message: "PutNote"))
+    guard case .unanswered(.unreadableInput(method: "PutNote", let why)) = answer.outcome else {
+      Issue.record("the outcome is \(answer.outcome)")
+      return
+    }
+    #expect(!why.isEmpty)
+    #expect(answer.unwritableErrorBody == nil)
   }
 
   @Test func aMethodSentWithTheOtherVerbIsAnswered405WhoeverCalls() async {
     for name in ["PutNote", "PutDraft"] {
-      let answer = await response(to: .get(name: name), identity: nil)
-      #expect(answer.status == 405)
-      #expect(text(answer) == refused("wrongVerb", message: "\(name) is sent as a POST"))
+      let answer = await answered(to: .get(name: name), identity: nil)
+      #expect(answer.response.status == 405)
+      #expect(text(answer.response) == refused("wrongVerb", message: "\(name) is sent as a POST"))
+      #expect(answer.outcome == .unanswered(.wrongVerb(method: name, allowed: .post)))
     }
-    let answer = await response(to: .post(name: "ListShelves", body: Data()))
-    #expect(answer.status == 405)
-    #expect(text(answer) == refused("wrongVerb", message: "ListShelves is sent as a GET"))
+    let answer = await answered(to: .post(name: "ListShelves", body: Data()))
+    #expect(answer.response.status == 405)
+    #expect(text(answer.response) == refused("wrongVerb", message: "ListShelves is sent as a GET"))
+    #expect(answer.outcome == .unanswered(.wrongVerb(method: "ListShelves", allowed: .get)))
   }
 
   @Test(arguments: [
@@ -182,53 +201,77 @@ struct APIServerTests {
   ])
   func aNameThatIsNoMethodsIsAnswered404WhoeverCalls(name: String) async throws {
     for request in [APIRequest.post(name: name, body: note), .get(name: name)] {
-      let answer = await response(to: request, identity: nil)
-      #expect(answer.status == 404)
+      let answer = await answered(to: request, identity: nil)
+      #expect(answer.response.status == 404)
       // read, not compared as text: JSONEncoder writes a / as \/
       #expect(
-        try JSONDecoder().decode(API.ErrorBody.self, from: answer.body)
+        try JSONDecoder().decode(API.ErrorBody.self, from: answer.response.body)
           == API.ErrorBody(code: "noSuchMethod", message: name))
+      #expect(answer.outcome == .unanswered(.noSuchMethod(name: name)))
     }
   }
 
   @Test func aHandlersFailureIsAnsweredWithItsStatusAndItsBodyItsKeysSorted() async {
-    let answer = await putNote(onShelf: "full")
-    #expect(answer.status == 409)
-    #expect(text(answer) == refused("shelfIsFull", message: "take a note out first"))
+    let answer = await answerToPutNote(onShelf: "full")
+    #expect(answer.response.status == 409)
+    #expect(text(answer.response) == refused("shelfIsFull", message: "take a note out first"))
+    #expect(answer.outcome == .failed(method: "PutNote", .shelfIsFull))
+    #expect(answer.unwritableErrorBody == nil)
   }
 
   @Test func aFailureThatGives200IsAnswered500AsA200IsAnOutputsAlone() async {
-    let answer = await putNote(onShelf: "says it is an output")
-    #expect(answer.status == 500)
-    #expect(text(answer) == refused("saysItIsAnOutput"))
+    let answer = await answerToPutNote(onShelf: "says it is an output")
+    #expect(answer.response.status == 500)
+    #expect(text(answer.response) == refused("saysItIsAnOutput"))
+    #expect(answer.outcome == .failed(method: "PutNote", .saysItIsAnOutput))
+    #expect(answer.unwritableErrorBody == nil)
   }
 
   @Test func anErrorBodyJSONCannotHoldIsAnswered500WithNoFieldSet() async throws {
-    let answer = await putNote(onShelf: "holds no number")
-    #expect(answer == APIResponse(status: 500, body: Data("{}".utf8)))
-    #expect(try JSONDecoder().decode(API.ErrorBody.self, from: answer.body) == API.ErrorBody())
+    let answer = await answerToPutNote(onShelf: "holds no number")
+    #expect(answer.response == APIResponse(status: 500, body: Data("{}".utf8)))
+    #expect(
+      try JSONDecoder().decode(API.ErrorBody.self, from: answer.response.body) == API.ErrorBody())
+    #expect(answer.outcome == .failed(method: "PutNote", .holdsNoNumber))
+    // the cause is Foundation's own text, another on each platform
+    #expect(answer.unwritableErrorBody?.isEmpty == false)
   }
 
   @Test func anActorCallsItWithAnIdentityThatReadsTheActorsOwnState() async throws {
-    let (answer, asked) = await Router().response(to: .post(name: "PutNote", body: note))
+    let (answer, asked) = await Router().answer(to: .post(name: "PutNote", body: note))
     #expect(
-      try JSONDecoder().decode(API.PutNote.Output.self, from: answer.body).shelf.name == "ann's n1")
+      try JSONDecoder().decode(API.PutNote.Output.self, from: answer.response.body).shelf.name
+        == "ann's n1")
     #expect(asked == 1)
   }
 
   @Test func theOutputIsWrittenWithItsKeysSortedSoItsBytesAreTheSameEachTime() async {
-    let answer = await response(to: .post(name: "PutDraft", body: note), identity: nil)
+    let answer = await answered(to: .post(name: "PutDraft", body: note), identity: nil)
     let want =
       #"{"shelf":{"heights":[],"name":"draft of n1","notes":[],"rows":[],"slots":[],"weight":0}}"#
-    #expect(text(answer) == want)
+    #expect(text(answer.response) == want)
   }
 
   @Test func anOutputJSONCannotHoldIsAnswered500() async {
-    let answer = await apiResponse(
+    let answer = await apiAnswer(
       to: .get(name: "ListShelves"), signedOut: NoNumber(), signedIn: SignedIn()
     ) { () throws(Failure) in "ann" }
-    #expect(answer.status == 500)
-    #expect(text(answer) == refused("unwritableOutput", message: "ListShelves"))
+    #expect(answer.response.status == 500)
+    #expect(text(answer.response) == refused("unwritableOutput", message: "ListShelves"))
+    guard case .unanswered(.unwritableOutput(method: "ListShelves", let why)) = answer.outcome
+    else {
+      Issue.record("the outcome is \(answer.outcome)")
+      return
+    }
+    #expect(!why.isEmpty)
+    #expect(answer.unwritableErrorBody == nil)
+  }
+
+  @Test func anUnansweredRequestsErrorBodyJSONCannotHoldIsAnswered500AndSaysWhichRequest() async {
+    let answer = await answered(to: .get(name: "HoldsNoNumber"))
+    #expect(answer.response == APIResponse(status: 500, body: Data("{}".utf8)))
+    #expect(answer.outcome == .unanswered(.noSuchMethod(name: "HoldsNoNumber")))
+    #expect(answer.unwritableErrorBody?.isEmpty == false)
   }
 }
 

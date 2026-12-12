@@ -102,9 +102,9 @@ struct WritersTests {
 
       """,
       """
-      public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandler>(
+      public func apiAnswer<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandler>(
           to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws(SignedIn.Failure) -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
-      ) async -> APIResponse where SignedOut.Failure == SignedIn.Failure {
+      ) async -> APIAnswer<SignedIn.Failure> where SignedOut.Failure == SignedIn.Failure {
 
       """,
     ]
@@ -118,9 +118,9 @@ struct WritersTests {
       methods: [post("SignIn", .signedOut)],
       errorBody: "Refused", apiModule: "API", schemaFolder: "Schema/")
     let want = """
-      public func apiResponse<SignedOut: APISignedOutHandler>(
+      public func apiAnswer<SignedOut: APISignedOutHandler>(
           to request: APIRequest, signedOut: SignedOut
-      ) async -> APIResponse {
+      ) async -> APIAnswer<SignedOut.Failure> {
 
       """
     #expect(server.contains(want), "the server's file is\n\(server)")
@@ -133,9 +133,9 @@ struct WritersTests {
       methods: [post("PutNote", .signedIn)],
       errorBody: "Refused", apiModule: "API", schemaFolder: "Schema/")
     let want = """
-      public func apiResponse<SignedIn: APISignedInHandler>(
+      public func apiAnswer<SignedIn: APISignedInHandler>(
           to request: APIRequest, signedIn: SignedIn, identity: () async throws(SignedIn.Failure) -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
-      ) async -> APIResponse {
+      ) async -> APIAnswer<SignedIn.Failure> {
 
       """
     #expect(server.contains(want), "the server's file is\n\(server)")

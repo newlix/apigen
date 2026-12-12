@@ -7,15 +7,16 @@ func serverText(
   var wrongVerbs = ""
   for method in methods {
     let function = swiftName(lowercasingFirst(method.name))
+    let name = method.name
     let handled = { (output: String, call: String) in
       """
                   let output: API.\(output)
-                  do { output = try await \(call) } catch { throw .failure(error) }
-                  return APIResponse(status: 200, body: try Failed.output(output, of: "\(method.name)"))
+                  do { output = try await \(call) } catch { throw .failed(method: "\(name)", error) }
+                  let response = APIResponse(status: 200, body: try Failed.output(output, of: "\(name)"))
+                  return APIAnswer(response: response, outcome: .output(method: "\(name)"), unwritableErrorBody: nil)
 
       """
     }
-    let name = method.name
     let output = method.output.name
     switch method.call {
     case .get:
@@ -39,7 +40,7 @@ func serverText(
           "    func \(function)(_ input: API.\(input), as identity: Identity) async throws(Failure) -> API.\(output)\n"
         answers += "            let caller: SignedIn.Identity\n"
         answers +=
-          "            do { caller = try await identity() } catch { throw .failure(error) }\n"
+          "            do { caller = try await identity() } catch { throw .failed(method: \"\(name)\", error) }\n"
         answers += read + handled(output, "signedIn.\(function)(input, as: caller)")
       }
       wrongVerbs += "        case .get(name: \"\(name)\"):\n"
@@ -95,7 +96,7 @@ func serverText(
     signedOut.isEmpty || signedIn.isEmpty ? "" : " where SignedOut.Failure == SignedIn.Failure"
   let hasPost = methods.contains { if case .post = $0.call { true } else { false } }
   out += """
-    /// A request apiResponse answers itself, with neither a handler's output nor what one threw, and why.
+    /// A request apiAnswer answers itself, with neither a handler's output nor what one threw, and why.
     public enum APIUnanswered: Hashable, Sendable {
         /// The API has no method of this name.
         case noSuchMethod(name: String)
@@ -106,7 +107,7 @@ func serverText(
         /// The handler's output is one JSON cannot hold (a Double that is no number): the server's fault.
         case unwritableOutput(method: String, why: String)
 
-        /// The status apiResponse answers it with.
+        /// The status apiAnswer answers it with.
         public var status: Int {
             switch self {
             case .noSuchMethod: 404
@@ -122,16 +123,38 @@ func serverText(
         /// The status of its response. 200 is an output's alone: a failure that gives it is answered 500.
         var status: Int { get }
         var body: API.\(errorBody) { get }
-        /// What the caller is told when apiResponse answers the request itself, under that case's own status.
+        /// What the caller is told when apiAnswer answers the request itself, under that case's own status.
         static func body(of unanswered: APIUnanswered) -> API.\(errorBody)
     }
+
+    /// What apiAnswer gives for one request: the response to send, and what it was answered from.
+    public struct APIAnswer<Failure: APIFailure>: Sendable {
+        /// The status and body the server sends as they are.
+        public let response: APIResponse
+        public let outcome: Outcome
+        /// Why the outcome's error body is one JSON cannot hold, the response then 500 and {}; nil when it was written.
+        public let unwritableErrorBody: String?
+
+        /// What a response was answered from.
+        public enum Outcome: Sendable {
+            /// The handler's output of this method, answered 200.
+            case output(method: String)
+            /// What the method's handler\(signedIn.isEmpty ? "" : " or identity") threw, answered 500 when its status is 200.
+            case failed(method: String, Failure)
+            /// A request apiAnswer answered itself.
+            case unanswered(APIUnanswered)
+        }
+    }
+
+    extension APIAnswer: Equatable where Failure: Equatable {}
+    extension APIAnswer.Outcome: Equatable where Failure: Equatable {}
 
     /// The answer to one request, whatever comes of it: 200 and the JSON of the method's output, its keys sorted,
     /// from the handler the request names; the status and the JSON of the body of what was thrown; or, for a request
     /// it answers itself, an APIUnanswered's status and the JSON of Failure.body(of:).\(signedIn.isEmpty ? "" : " identity is called for a\n/// signed-in method alone, before its input is read.")
-    public func apiResponse<\(generics.joined(separator: ", "))>(
+    public func apiAnswer<\(generics.joined(separator: ", "))>(
         to request: APIRequest, \(handlers.joined(separator: ", "))
-    ) async -> APIResponse\(oneFailure) {
+    ) async -> APIAnswer<\(failure)>\(oneFailure) {
         typealias Failed = APIAnswerError<\(failure)>
         do throws(Failed) {
             switch request {
@@ -139,32 +162,37 @@ func serverText(
                 throw .unanswered(.noSuchMethod(name: name))
             }
         } catch {
-            return error.response
+            return error.answer
         }
     }
 
     private enum APIAnswerError<Failure: APIFailure>: Error {
         case unanswered(APIUnanswered)
-        case failure(Failure)
+        case failed(method: String, Failure)
 
-        var response: APIResponse {
+        var answer: APIAnswer<Failure> {
             let status: Int
             let body: API.\(errorBody)
+            let outcome: APIAnswer<Failure>.Outcome
             switch self {
             case .unanswered(let unanswered):
                 status = unanswered.status
                 body = Failure.body(of: unanswered)
-            case .failure(let failure):
+                outcome = .unanswered(unanswered)
+            case .failed(let method, let failure):
                 status = failure.status == 200 ? 500 : failure.status
                 body = failure.body
+                outcome = .failed(method: method, failure)
             }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             do {
-                return APIResponse(status: status, body: try encoder.encode(body))
+                let response = APIResponse(status: status, body: try encoder.encode(body))
+                return APIAnswer(response: response, outcome: outcome, unwritableErrorBody: nil)
             } catch {
                 // the error body holds a number JSON cannot write: {} reads as the error body with no field set
-                return APIResponse(status: 500, body: Data("{}".utf8))
+                let response = APIResponse(status: 500, body: Data("{}".utf8))
+                return APIAnswer(response: response, outcome: outcome, unwritableErrorBody: "\\(error)")
             }
         }
 

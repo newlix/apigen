@@ -221,7 +221,7 @@ private func clientTypes(errorBody: String) -> String {
       case post = "POST"
   }
 
-  /// The status and body of one answer: what a transport returns and what apiResponse gives the server to send.
+  /// The status and body of one answer: what a transport returns and what apiAnswer gives the server to send.
   public struct APIResponse: Hashable, Sendable {
       public var status: Int
       public var body: Data
