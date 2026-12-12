@@ -5,31 +5,38 @@ func serverText(methods: [Method], apiModule: String, schemaFolder: String) -> S
   var wrongVerbs = ""
   for method in methods {
     let function = swiftName(lowercasingFirst(method.name))
+    let handled = { (output: String, call: String) in
+      """
+              let output: API.\(output)
+              do { output = try await \(call) } catch { throw .handler(error) }
+              return try Failed.output(output, of: "\(method.name)")
+
+      """
+    }
     switch method {
     case .get(let name, let output):
-      signedOut += "    func \(function)() async throws -> API.\(output)\n"
+      signedOut += "    func \(function)() async throws(Failure) -> API.\(output)\n"
       answers += "    case .get(name: \"\(name)\"):\n"
-      answers += "        return try JSONEncoder().encode(try await signedOut.\(function)())\n"
+      answers += handled(output, "signedOut.\(function)()")
       wrongVerbs += "    case .post(name: \"\(name)\", _):\n"
-      wrongVerbs +=
-        "        throw APIRequestError.wrongVerb(method: \"\(name)\", allowed: .get)\n"
+      wrongVerbs += "        throw .wrongVerb(method: \"\(name)\", allowed: .get)\n"
     case .post(let name, let input, let output, let access):
       answers += "    case .post(name: \"\(name)\", let body):\n"
+      let read = "        let input: API.\(input) = try Failed.input(body, of: \"\(name)\")\n"
       switch access {
       case .signedOut:
-        signedOut += "    func \(function)(_ input: API.\(input)) async throws -> API.\(output)\n"
-        answers +=
-          "        return try JSONEncoder().encode(try await signedOut.\(function)(apiInput(body, of: \"\(name)\")))\n"
+        signedOut +=
+          "    func \(function)(_ input: API.\(input)) async throws(Failure) -> API.\(output)\n"
+        answers += read + handled(output, "signedOut.\(function)(input)")
       case .signedIn:
         signedIn +=
-          "    func \(function)(_ input: API.\(input), as identity: Identity) async throws -> API.\(output)\n"
-        answers += "        let identity = try await identity()\n"
-        answers +=
-          "        return try JSONEncoder().encode(try await signedIn.\(function)(apiInput(body, of: \"\(name)\"), as: identity))\n"
+          "    func \(function)(_ input: API.\(input), as identity: Identity) async throws(Failure) -> API.\(output)\n"
+        answers += "        let caller: SignedIn.Identity\n"
+        answers += "        do { caller = try await identity() } catch { throw .handler(error) }\n"
+        answers += read + handled(output, "signedIn.\(function)(input, as: caller)")
       }
       wrongVerbs += "    case .get(name: \"\(name)\"):\n"
-      wrongVerbs +=
-        "        throw APIRequestError.wrongVerb(method: \"\(name)\", allowed: .post)\n"
+      wrongVerbs += "        throw .wrongVerb(method: \"\(name)\", allowed: .post)\n"
     }
   }
   var out = header(schemaFolder: schemaFolder)
@@ -46,6 +53,9 @@ func serverText(methods: [Method], apiModule: String, schemaFolder: String) -> S
     out += """
       /// The methods a caller has before it signs in.
       public protocol APISignedOutHandler: Sendable {
+          /// What a method throws, the one type the server answers an error from.
+          associatedtype Failure: Error
+
       \(signedOut)}
 
 
@@ -59,6 +69,8 @@ func serverText(methods: [Method], apiModule: String, schemaFolder: String) -> S
       public protocol APISignedInHandler: Sendable {
           /// Who calls, as the server knows them.
           associatedtype Identity: Sendable
+          /// What a method throws, the one type the server answers an error from.
+          associatedtype Failure: Error
 
       \(signedIn)}
 
@@ -66,10 +78,14 @@ func serverText(methods: [Method], apiModule: String, schemaFolder: String) -> S
       """
     generics.append("SignedIn: APISignedInHandler")
     handlers.append("signedIn: SignedIn")
-    handlers.append("identity: () async throws -> SignedIn.Identity")
+    handlers.append("identity: () async throws(SignedIn.Failure) -> SignedIn.Identity")
     // without it the closure is sent off the caller's actor, and one that reads the actor's state does not compile
     handlers.append("isolation: isolated (any Actor)? = #isolation")
   }
+  let failure = signedIn.isEmpty ? "SignedOut.Failure" : "SignedIn.Failure"
+  let oneFailure =
+    signedOut.isEmpty || signedIn.isEmpty ? "" : " where SignedOut.Failure == SignedIn.Failure"
+  let hasPost = methods.contains { if case .post = $0 { true } else { false } }
   out += """
     /// What the server read of one HTTP request: name is the path after API.pathPrefix.
     public enum APIRequest: Sendable {
@@ -82,40 +98,57 @@ func serverText(methods: [Method], apiModule: String, schemaFolder: String) -> S
         case post = "POST"
     }
 
-    /// Why a request reached no handler. Every other error apiResponse throws is the handler's own\(signedIn.isEmpty ? "" : ", identity's")
-    /// or the EncodingError of an output that JSON cannot hold.
-    public enum APIRequestError: Error, Equatable, Sendable {
+    /// Everything apiResponse throws.
+    public enum APIResponseError<Failure: Error>: Error {
         /// The API has no method of this name: a 404.
         case noSuchMethod(name: String)
         /// The method is sent with the other verb, allowed: a 405.
         case wrongVerb(method: String, allowed: APIVerb)
         /// The body is not the method's input as JSON: a 400.
         case unreadableInput(method: String, why: String)
+        /// The handler's output is one JSON cannot hold (a Double that is no number): the server's fault.
+        case unwritableOutput(method: String, why: String)
+        /// What the method's handler\(signedIn.isEmpty ? "" : ", or identity,") threw.
+        case handler(Failure)
     }
 
-    /// The JSON of the method's output, from the handler the request names.\(signedIn.isEmpty ? "" : " identity is called for a signed-in\n/// method alone, before its input is read, and what it throws is thrown here.")
+    extension APIResponseError: Equatable where Failure: Equatable {}
+
+    /// The JSON of the method's output, its keys sorted, from the handler the request names.\(signedIn.isEmpty ? "" : " identity is called\n/// for a signed-in method alone, before its input is read.")
     public func apiResponse<\(generics.joined(separator: ", "))>(
         to request: APIRequest, \(handlers.joined(separator: ", "))
-    ) async throws -> Data {
+    ) async throws(APIResponseError<\(failure)>) -> Data\(oneFailure) {
+        typealias Failed = APIResponseError<\(failure)>
         switch request {
     \(answers)\(wrongVerbs)    case .get(let name), .post(let name, _):
-            throw APIRequestError.noSuchMethod(name: name)
+            throw .noSuchMethod(name: name)
+        }
+    }
+
+    private extension APIResponseError {
+    \(hasPost ? serverInput : "")    static func output<Output: Encodable>(_ output: Output, of method: String) throws(Self) -> Data {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            do {
+                return try encoder.encode(output)
+            } catch {
+                throw .unwritableOutput(method: method, why: "\\(error)")
+            }
         }
     }
 
     """
-  if methods.contains(where: { if case .post = $0 { true } else { false } }) {
-    out += """
+  return out
+}
 
-      private func apiInput<Input: Decodable>(_ body: Data, of method: String) throws -> Input {
+private let serverInput = #"""
+      static func input<Input: Decodable>(_ body: Data, of method: String) throws(Self) -> Input {
           do {
               return try JSONDecoder().decode(Input.self, from: body)
           } catch {
-              throw APIRequestError.unreadableInput(method: method, why: "\\(error)")
+              throw .unreadableInput(method: method, why: "\(error)")
           }
       }
 
-      """
-  }
-  return out
-}
+
+  """#

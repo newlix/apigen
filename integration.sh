@@ -9,7 +9,7 @@ mac=$1
 failed=0
 
 wire_tests=4
-server_tests=8
+server_tests=10
 kotlin_report=TEST-app.api.ApiWireTest.xml
 server_tests_file=Tests/ServerTests/APIServerTests.swift
 

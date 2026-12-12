@@ -72,22 +72,25 @@ struct WritersTests {
       "import NotesAPI\n",
       """
       public protocol APISignedOutHandler: Sendable {
-          func signIn(_ input: API.Code) async throws -> API.Token
-          func listShelves() async throws -> API.Shelves
+          /// What a method throws, the one type the server answers an error from.
+          associatedtype Failure: Error
+
+          func signIn(_ input: API.Code) async throws(Failure) -> API.Token
+          func listShelves() async throws(Failure) -> API.Shelves
       }
 
       """,
       """
-          associatedtype Identity: Sendable
+          associatedtype Failure: Error
 
-          func putNote(_ input: API.In, as identity: Identity) async throws -> API.Out
+          func putNote(_ input: API.In, as identity: Identity) async throws(Failure) -> API.Out
       }
 
       """,
       """
       public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandler>(
-          to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
-      ) async throws -> Data {
+          to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws(SignedIn.Failure) -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
+      ) async throws(APIResponseError<SignedIn.Failure>) -> Data where SignedOut.Failure == SignedIn.Failure {
 
       """,
     ]
@@ -103,7 +106,7 @@ struct WritersTests {
     let want = """
       public func apiResponse<SignedOut: APISignedOutHandler>(
           to request: APIRequest, signedOut: SignedOut
-      ) async throws -> Data {
+      ) async throws(APIResponseError<SignedOut.Failure>) -> Data {
 
       """
     #expect(server.contains(want), "the server's file is\n\(server)")
@@ -117,8 +120,8 @@ struct WritersTests {
       apiModule: "API", schemaFolder: "Schema/")
     let want = """
       public func apiResponse<SignedIn: APISignedInHandler>(
-          to request: APIRequest, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
-      ) async throws -> Data {
+          to request: APIRequest, signedIn: SignedIn, identity: () async throws(SignedIn.Failure) -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
+      ) async throws(APIResponseError<SignedIn.Failure>) -> Data {
 
       """
     #expect(server.contains(want), "the server's file is\n\(server)")
@@ -129,7 +132,7 @@ struct WritersTests {
     let server = serverText(
       methods: [.get(name: "ListShelves", output: "Shelves")], apiModule: "API",
       schemaFolder: "Schema/")
-    #expect(!server.contains("apiInput"), "the server's file is\n\(server)")
+    #expect(!server.contains("func input"), "the server's file is\n\(server)")
     #expect(!server.contains("JSONDecoder"), "the server's file is\n\(server)")
   }
 

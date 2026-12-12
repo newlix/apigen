@@ -8,16 +8,21 @@ import App
 
 /// The methods a caller has before it signs in.
 public protocol APISignedOutHandler: Sendable {
-    func listShelves() async throws -> API.ListShelvesOutput
-    func putDraft(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput
+    /// What a method throws, the one type the server answers an error from.
+    associatedtype Failure: Error
+
+    func listShelves() async throws(Failure) -> API.ListShelvesOutput
+    func putDraft(_ input: API.PutNoteInput) async throws(Failure) -> API.PutNoteOutput
 }
 
 /// The methods of a signed-in caller, each given who calls.
 public protocol APISignedInHandler: Sendable {
     /// Who calls, as the server knows them.
     associatedtype Identity: Sendable
+    /// What a method throws, the one type the server answers an error from.
+    associatedtype Failure: Error
 
-    func putNote(_ input: API.PutNoteInput, as identity: Identity) async throws -> API.PutNoteOutput
+    func putNote(_ input: API.PutNoteInput, as identity: Identity) async throws(Failure) -> API.PutNoteOutput
 }
 
 /// What the server read of one HTTP request: name is the path after API.pathPrefix.
@@ -31,45 +36,72 @@ public enum APIVerb: String, Sendable {
     case post = "POST"
 }
 
-/// Why a request reached no handler. Every other error apiResponse throws is the handler's own, identity's
-/// or the EncodingError of an output that JSON cannot hold.
-public enum APIRequestError: Error, Equatable, Sendable {
+/// Everything apiResponse throws.
+public enum APIResponseError<Failure: Error>: Error {
     /// The API has no method of this name: a 404.
     case noSuchMethod(name: String)
     /// The method is sent with the other verb, allowed: a 405.
     case wrongVerb(method: String, allowed: APIVerb)
     /// The body is not the method's input as JSON: a 400.
     case unreadableInput(method: String, why: String)
+    /// The handler's output is one JSON cannot hold (a Double that is no number): the server's fault.
+    case unwritableOutput(method: String, why: String)
+    /// What the method's handler, or identity, threw.
+    case handler(Failure)
 }
 
-/// The JSON of the method's output, from the handler the request names. identity is called for a signed-in
-/// method alone, before its input is read, and what it throws is thrown here.
+extension APIResponseError: Equatable where Failure: Equatable {}
+
+/// The JSON of the method's output, its keys sorted, from the handler the request names. identity is called
+/// for a signed-in method alone, before its input is read.
 public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandler>(
-    to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
-) async throws -> Data {
+    to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws(SignedIn.Failure) -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
+) async throws(APIResponseError<SignedIn.Failure>) -> Data where SignedOut.Failure == SignedIn.Failure {
+    typealias Failed = APIResponseError<SignedIn.Failure>
     switch request {
     case .post(name: "PutNote", let body):
-        let identity = try await identity()
-        return try JSONEncoder().encode(try await signedIn.putNote(apiInput(body, of: "PutNote"), as: identity))
+        let caller: SignedIn.Identity
+        do { caller = try await identity() } catch { throw .handler(error) }
+        let input: API.PutNoteInput = try Failed.input(body, of: "PutNote")
+        let output: API.PutNoteOutput
+        do { output = try await signedIn.putNote(input, as: caller) } catch { throw .handler(error) }
+        return try Failed.output(output, of: "PutNote")
     case .get(name: "ListShelves"):
-        return try JSONEncoder().encode(try await signedOut.listShelves())
+        let output: API.ListShelvesOutput
+        do { output = try await signedOut.listShelves() } catch { throw .handler(error) }
+        return try Failed.output(output, of: "ListShelves")
     case .post(name: "PutDraft", let body):
-        return try JSONEncoder().encode(try await signedOut.putDraft(apiInput(body, of: "PutDraft")))
+        let input: API.PutNoteInput = try Failed.input(body, of: "PutDraft")
+        let output: API.PutNoteOutput
+        do { output = try await signedOut.putDraft(input) } catch { throw .handler(error) }
+        return try Failed.output(output, of: "PutDraft")
     case .get(name: "PutNote"):
-        throw APIRequestError.wrongVerb(method: "PutNote", allowed: .post)
+        throw .wrongVerb(method: "PutNote", allowed: .post)
     case .post(name: "ListShelves", _):
-        throw APIRequestError.wrongVerb(method: "ListShelves", allowed: .get)
+        throw .wrongVerb(method: "ListShelves", allowed: .get)
     case .get(name: "PutDraft"):
-        throw APIRequestError.wrongVerb(method: "PutDraft", allowed: .post)
+        throw .wrongVerb(method: "PutDraft", allowed: .post)
     case .get(let name), .post(let name, _):
-        throw APIRequestError.noSuchMethod(name: name)
+        throw .noSuchMethod(name: name)
     }
 }
 
-private func apiInput<Input: Decodable>(_ body: Data, of method: String) throws -> Input {
-    do {
-        return try JSONDecoder().decode(Input.self, from: body)
-    } catch {
-        throw APIRequestError.unreadableInput(method: method, why: "\(error)")
+private extension APIResponseError {
+    static func input<Input: Decodable>(_ body: Data, of method: String) throws(Self) -> Input {
+        do {
+            return try JSONDecoder().decode(Input.self, from: body)
+        } catch {
+            throw .unreadableInput(method: method, why: "\(error)")
+        }
+    }
+
+    static func output<Output: Encodable>(_ output: Output, of method: String) throws(Self) -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        do {
+            return try encoder.encode(output)
+        } catch {
+            throw .unwritableOutput(method: method, why: "\(error)")
+        }
     }
 }

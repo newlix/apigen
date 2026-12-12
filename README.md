@@ -121,32 +121,40 @@ The generated client functions call `APITransport.post` (and `get`), which the a
 ## Server
 
 The server's file holds two protocols, each with one function per method: `APISignedOutHandler`, and
-`APISignedInHandler`, whose functions also take who calls, a type the server chooses as `Identity`. An API with no
-method of one kind has no protocol of that kind.
+`APISignedInHandler`, whose functions also take who calls, a type the server chooses as `Identity`. A function throws
+`Failure`, the one error type the server chooses for both protocols and for `identity`. An API with no method of one
+kind has no protocol of that kind. The file imports Foundation and `apiModule` alone.
 
 ```swift
 struct SignedIn: APISignedInHandler {
-  func putNote(_ input: API.PutNoteInput, as identity: UserID) async throws -> API.PutNoteOutput {
+  func putNote(_ input: API.PutNoteInput, as identity: UserID) async throws(Refused) -> API.PutNoteOutput {
     …
   }
 }
 ```
 
 `apiResponse` answers one request: the server gives it `.post(name:body:)` or `.get(name:)`, the name being the
-path after `API.pathPrefix`, its handlers, and `identity`, which reads who calls from the request and throws when
-nobody is signed in. It calls `identity` for a signed-in method alone, before it reads the input, and returns the
-output as JSON. It runs on the caller's actor, so `identity` may read what that actor holds.
+path after `API.pathPrefix` and the body the bytes the server read and bounded, its handlers, and `identity`, which
+reads who calls from the request and throws when nobody is signed in. It calls `identity` for a signed-in method
+alone, before it reads the input, and returns the output as JSON with its keys sorted, the same bytes each time. It
+runs on the caller's actor, so `identity` may read what that actor holds, and starts no task of its own.
 
 ```swift
-let body = try await apiResponse(
-  to: .post(name: name, body: requestBody), signedOut: SignedOut(), signedIn: SignedIn()
-) { try await userID(of: request) }
+do {
+  let body = try await apiResponse(
+    to: .post(name: name, body: requestBody), signedOut: SignedOut(), signedIn: SignedIn()
+  ) { () async throws(Refused) in try await userID(of: request) }
+} catch {
+  switch error { … }
+}
 ```
 
-It throws an `APIRequestError` for a request that reaches no handler: `.noSuchMethod` (a 404), `.wrongVerb`, a get
-that was posted or a post that was got (a 405), and `.unreadableInput`, a body that is not the method's input (a
-400). Every other error is the handler's own, `identity`'s, or the `EncodingError` of an output JSON cannot hold (a
-`Double` that is no number).
+It throws an `APIResponseError<Failure>` and nothing else, so the `catch` is a switch with no cast and no default:
+`.noSuchMethod`, a name that is not a method's letter for letter (a 404); `.wrongVerb`, a get that was posted or a
+post that was got (a 405); `.unreadableInput`, a body that is not the method's input (a 400); `.unwritableOutput`,
+an output JSON cannot hold, a `Double` that is no number (the server's fault); and `.handler(Failure)`, what the
+handler or `identity` threw. The `identity` closure says its type, `() async throws(Refused) in`, even one that throws nothing: the Mac's
+compiler refuses it without.
 
 A field is written `var name: Type`, where the name begins with a small letter and is not `self` or `hashValue` (a
 JSON name of another spelling is a case's raw value in `CodingKeys`), and the type is `String`, `Bool`, `Int`, `Int64`
@@ -190,8 +198,8 @@ what a failing test wanted and got:
 - Swift: `swift test` in `integration/swift`, on Linux and on the Mac given. The four wire tests: every type decodes
   its sample and encodes it back digit for digit, reads a missing, null or unknown key as its zero values, is built by
   its memberwise init with no argument and with one (an `Int`) as distinct dictionary keys, and writes a time the app
-  made to the millisecond and refuses a text where a time goes. The eight server tests: `apiResponse` answers each
-  kind of method from its handler, and throws what `identity` and a handler throw and each `APIRequestError`;
+  made to the millisecond and refuses a text where a time goes. The ten server tests: `apiResponse` answers each
+  kind of method from its handler, writes the same bytes each time, and throws each case of `APIResponseError`;
 - unhandled method: on Linux, the server's file with one more method does not compile with the tests' handlers;
 - Kotlin: `./gradlew test` in `integration/kotlin`, the same four wire tests.
 
