@@ -9,15 +9,16 @@ let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 
 private let schemaFolder = "Tests/OneRPCTests/Fixtures/"
 private let kotlinPackage = "app.api"
+let integrationAPIFile = "integration/swift/Sources/App/API.generated.swift"
+let integrationKotlinFile = "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt"
 private let serverFile = "integration/swift/Sources/Server/API.server.generated.swift"
 
 func integration() -> Config {
   Config(
     pathPrefix: "v1/", schemaFolder: schemaFolder,
-    swiftFile: "integration/swift/Sources/App/API.generated.swift",
-    kotlin: Kotlin(
-      file: "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt", package: kotlinPackage),
-    server: Server(file: serverFile, apiModule: "App"))
+    swiftFolder: "integration/swift/Sources/App/",
+    kotlin: Kotlin(sourceRoot: "integration/kotlin/src/main/kotlin/", package: kotlinPackage),
+    server: Server(folder: "integration/swift/Sources/Server/", apiModule: "App"))
 }
 
 func integrationSources() throws -> [(file: String, text: String)] {
@@ -101,13 +102,12 @@ private func shape(of type: FieldType, empty: Set<String>) throws -> String {
 struct IntegrationTests {
   @Test func theIntegrationProjectsHoldWhatTheModuleWritesNow() throws {
     let config = integration()
-    let kotlinFile = try #require(config.kotlin?.file)
     let written = try generate(config, root: root)
     let wire = try fixture()
     let files = [
-      config.swiftFile: try #require(written[config.swiftFile]),
+      integrationAPIFile: try #require(written[integrationAPIFile]),
       serverFile: try #require(written[serverFile]),
-      kotlinFile: try #require(written[kotlinFile]),
+      integrationKotlinFile: try #require(written[integrationKotlinFile]),
       WireFixture.fixtureFile: try wire.fixture,
       WireFixture.swiftTestFile: try wire.swiftTest(),
       WireFixture.kotlinTestFile: try wire.kotlinTest(package: kotlinPackage),

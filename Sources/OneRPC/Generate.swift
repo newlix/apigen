@@ -5,17 +5,18 @@ import Foundation
 struct CheckedConfig {
   let pathPrefix: String
   let schemaFolder: String
-  let swiftFile: String
-  let kotlin: Kotlin?
-  let server: Server?
+  let apiPath: String
+  let kotlin: (path: String, package: String)?
+  let server: (path: String, apiModule: String)?
 
   /// fileprivate: checked(_:) alone makes one.
   fileprivate init(
-    pathPrefix: String, schemaFolder: String, swiftFile: String, kotlin: Kotlin?, server: Server?
+    pathPrefix: String, schemaFolder: String, apiPath: String,
+    kotlin: (path: String, package: String)?, server: (path: String, apiModule: String)?
   ) {
     self.pathPrefix = pathPrefix
     self.schemaFolder = schemaFolder
-    self.swiftFile = swiftFile
+    self.apiPath = apiPath
     self.kotlin = kotlin
     self.server = server
   }
@@ -27,16 +28,16 @@ func generated(_ config: CheckedConfig, sources: [String: String]) throws(Refusa
   let files = sources.sorted { $0.key < $1.key }.map { (file: $0.key, text: $0.value) }
   let found = try schema(sources: files, schemaFolder: config.schemaFolder)
   var written = [
-    config.swiftFile: swiftText(
+    config.apiPath: swiftText(
       found, pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder)
   ]
   if let kotlin = config.kotlin {
-    written[kotlin.file] = kotlinText(
+    written[kotlin.path] = kotlinText(
       found, package: kotlin.package, pathPrefix: config.pathPrefix,
       schemaFolder: config.schemaFolder)
   }
   if let server = config.server {
-    written[server.file] = serverText(
+    written[server.path] = serverText(
       methods: found.methods, errorBody: found.errorBody, apiModule: server.apiModule,
       schemaFolder: config.schemaFolder)
   }
@@ -58,62 +59,85 @@ func lowercasingFirst(_ name: String) -> String {
 }
 
 func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
-  var required = [("schemaFolder", config.schemaFolder), ("swiftFile", config.swiftFile)]
+  var folders = [
+    (name: "schemaFolder", folder: config.schemaFolder, write: "the schema's folder, \"Schema/\""),
+    (
+      name: "swiftFolder", folder: config.swiftFolder,
+      write: "the folder \(apiFileName) goes to, \"Sources/API/\""
+    ),
+  ]
+  var names: [(name: String, value: String, write: String)] = []
   if let server = config.server {
-    required += [("server.file", server.file), ("server.apiModule", server.apiModule)]
+    folders.append(
+      (
+        name: "server.folder", folder: server.folder,
+        write: "the folder \(serverFileName) goes to, \"Sources/Server/\""
+      ))
+    names.append(
+      (
+        name: "server.apiModule", value: server.apiModule,
+        write: "the module that compiles \(apiFileName), \"API\""
+      ))
   }
   if let kotlin = config.kotlin {
-    required += [("kotlin.file", kotlin.file), ("kotlin.package", kotlin.package)]
+    folders.append(
+      (
+        name: "kotlin.sourceRoot", folder: kotlin.sourceRoot,
+        write: "the Kotlin source root, \"android/app/src/main/java/\""
+      ))
+    names.append(
+      (
+        name: "kotlin.package", value: kotlin.package,
+        write: "the package \(kotlinFileName) declares, \"app.api\""
+      ))
   }
-  for (name, value) in required where value.isEmpty {
-    throw Refusal("\(name) is required")
+  for (name, value, write) in folders + names where value.isEmpty {
+    throw Refusal("\(name) is \"\"; write \(write)")
   }
-  if !config.schemaFolder.hasSuffix("/") {
-    throw Refusal(
-      "schemaFolder \(config.schemaFolder) does not end in /, as a folder's path is written here")
+  for (name, folder, write) in folders where !folder.hasSuffix("/") {
+    throw Refusal("\(name) \"\(folder)\" does not end in /; write \(write)")
   }
-  var swiftFiles = [
-    (name: "swiftFile", file: config.swiftFile, compiledBy: "the server and the apps compile")
+  var swiftFolders = [
+    (name: "swiftFolder", folder: config.swiftFolder, compiledBy: "the server and the apps compile")
   ]
   if let server = config.server {
-    swiftFiles.append((name: "server.file", file: server.file, compiledBy: "the server compiles"))
+    swiftFolders.append(
+      (name: "server.folder", folder: server.folder, compiledBy: "the server alone compiles"))
     if !isIdentifier(server.apiModule) {
       throw Refusal(
-        "server.apiModule \(server.apiModule) is not a module's name, a letter then letters, digits and _: the module that compiles swiftFile"
+        "server.apiModule \"\(server.apiModule)\" is not a module's name, a letter then letters, digits and _; write the module that compiles \(apiFileName), \"API\""
       )
     }
-    if folders(of: server.file).dropLast() == folders(of: config.swiftFile).dropLast() {
+    if parts(of: server.folder) == parts(of: config.swiftFolder) {
       throw Refusal(
-        "server.file \(server.file) is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports \(server.apiModule)"
+        "server.folder \"\(server.folder)\" is swiftFolder, which the apps compile; write the folder of a server's module that imports \(server.apiModule)"
       )
     }
   }
-  for (name, file, _) in swiftFiles where !file.hasSuffix(".swift") {
-    throw Refusal("\(name) \(file) does not end in .swift")
-  }
+  var kotlinFile: (path: String, package: String)?
   if let kotlin = config.kotlin {
-    if !kotlin.file.hasSuffix(".kt") {
-      throw Refusal("kotlin.file \(kotlin.file) does not end in .kt")
-    }
     let names = kotlin.package.split(separator: ".", omittingEmptySubsequences: false).map(
       String.init)
     if !names.allSatisfy({ isIdentifier($0) && !kotlinKeywords.contains($0) }) {
       throw Refusal(
-        "kotlin.package \(kotlin.package) is not names joined by dots (app.api), each a letter then letters, digits and _, and no word Kotlin reserves"
+        "kotlin.package \"\(kotlin.package)\" is not names joined by dots, \"app.api\", each a letter then letters, digits and _, and no word Kotlin reserves"
       )
     }
+    kotlinFile = (
+      kotlin.sourceRoot + names.map { $0 + "/" }.joined() + kotlinFileName, kotlin.package
+    )
   }
-  let schemaFolders = folders(of: config.schemaFolder)
-  for (name, file, compiledBy) in swiftFiles {
-    let swiftFolders = folders(of: file)
+  let schemaParts = parts(of: config.schemaFolder)
+  for (name, folder, compiledBy) in swiftFolders {
+    let folderParts = parts(of: folder)
     // a schemaFolder of .. alone holds root, and all that leaves root by no more .. than it has
     let isInside =
-      schemaFolders.allSatisfy { $0 == ".." }
-      ? swiftFolders.prefix { $0 == ".." }.count <= schemaFolders.count
-      : swiftFolders.starts(with: schemaFolders)
+      schemaParts.allSatisfy { $0 == ".." }
+      ? folderParts.prefix { $0 == ".." }.count <= schemaParts.count
+      : folderParts.starts(with: schemaParts)
     if isInside {
       throw Refusal(
-        "\(name) \(file) is inside schemaFolder \(config.schemaFolder), where it would be read as schema; write it where \(compiledBy) it"
+        "\(name) \"\(folder)\" is inside schemaFolder \"\(config.schemaFolder)\", where its file would be read as schema; write a folder \(compiledBy)"
       )
     }
   }
@@ -134,9 +158,14 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
     )
   }
   return CheckedConfig(
-    pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder, swiftFile: config.swiftFile,
-    kotlin: config.kotlin, server: config.server)
+    pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder,
+    apiPath: config.swiftFolder + apiFileName, kotlin: kotlinFile,
+    server: config.server.map { ($0.folder + serverFileName, $0.apiModule) })
 }
+
+private let apiFileName = "API.generated.swift"
+private let serverFileName = "API.server.generated.swift"
+private let kotlinFileName = "Api.generated.kt"
 
 private let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 private let identifierCharacters = letters + "0123456789_"
@@ -147,7 +176,7 @@ private func isIdentifier(_ name: String) -> Bool {
 }
 
 /// The path with no . and no name that a .. after it leaves; a .. that leaves root stays, first.
-private func folders(of path: String) -> [String] {
+private func parts(of path: String) -> [String] {
   var folders: [String] = []
   for part in path.split(separator: "/") where part != "." {
     if part == "..", let last = folders.last, last != ".." {
@@ -161,8 +190,7 @@ private func folders(of path: String) -> [String] {
 
 public func generate(_ config: Config, root: URL) throws -> [String: String] {
   let checked = try checked(config)
-  let sources = try schemaSources(
-    under: root.appending(path: checked.schemaFolder), named: checked.schemaFolder)
+  let sources = try schemaSources(root: root, schemaFolder: checked.schemaFolder)
   return try generated(checked, sources: sources)
 }
 
@@ -190,13 +218,15 @@ public func staleFiles(_ config: Config, root: URL) throws -> [String] {
   return paths.sorted()
 }
 
-private func schemaSources(under folder: URL, named name: String) throws -> [String: String] {
+private func schemaSources(root: URL, schemaFolder name: String) throws -> [String: String] {
+  let folder = root.appending(path: name)
   var isFolder: ObjCBool = false
   guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder),
     isFolder.boolValue
   else {
     throw Refusal(
-      "schemaFolder \(name) is no folder under \(folder.deletingLastPathComponent().path)")
+      "schemaFolder \"\(name)\" is no folder under root \(root.path); write the schema's folder relative to root"
+    )
   }
   var sources: [String: String] = [:]
   // sorted: file systems list in different orders, and the file refused is the same on each

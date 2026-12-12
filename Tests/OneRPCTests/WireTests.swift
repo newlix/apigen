@@ -81,11 +81,9 @@ private func kotlinNames(in text: String) -> Set<String> {
 
 struct WireTests {
   @Test func theNamesAStructCannotTakeAreTheGeneratedFilesOwn() throws {
-    let config = integration()
-    let written = try generate(config, root: root)
-    let swift = try #require(written[config.swiftFile])
-    let kotlinFile = try #require(config.kotlin).file
-    let kotlin = try #require(written[kotlinFile])
+    let written = try generate(integration(), root: root)
+    let swift = try #require(written[integrationAPIFile])
+    let kotlin = try #require(written[integrationKotlinFile])
     let found = try integrationSchema()
     let structures = found.structures
     let hasTime = structures.contains(where: \.hasTime)

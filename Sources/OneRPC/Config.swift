@@ -1,37 +1,37 @@
 public struct Config: Sendable {
   public var pathPrefix: String
   public var schemaFolder: String
-  public var swiftFile: String
+  public var swiftFolder: String
   public var kotlin: Kotlin?
   public var server: Server?
 
   public init(
-    pathPrefix: String, schemaFolder: String, swiftFile: String, kotlin: Kotlin?, server: Server?
+    pathPrefix: String, schemaFolder: String, swiftFolder: String, kotlin: Kotlin?, server: Server?
   ) {
     self.pathPrefix = pathPrefix
     self.schemaFolder = schemaFolder
-    self.swiftFile = swiftFile
+    self.swiftFolder = swiftFolder
     self.kotlin = kotlin
     self.server = server
   }
 }
 
 public struct Kotlin: Sendable {
-  public var file: String
+  public var sourceRoot: String
   public var package: String
 
-  public init(file: String, package: String) {
-    self.file = file
+  public init(sourceRoot: String, package: String) {
+    self.sourceRoot = sourceRoot
     self.package = package
   }
 }
 
 public struct Server: Sendable {
-  public var file: String
+  public var folder: String
   public var apiModule: String
 
-  public init(file: String, apiModule: String) {
-    self.file = file
+  public init(folder: String, apiModule: String) {
+    self.folder = folder
     self.apiModule = apiModule
   }
 }

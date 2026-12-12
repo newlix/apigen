@@ -8,13 +8,15 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 
 private let fixtureFolder = "Tests/OneRPCTests/Fixtures/"
 
+private let apiFile = "ios/App/API.generated.swift"
 private let kotlinFile = "android/app/src/main/java/app/api/Api.generated.kt"
+private let serverFile = "Sources/Server/API.server.generated.swift"
 
 private func withKotlin() -> Config {
   Config(
     pathPrefix: "v1/", schemaFolder: fixtureFolder,
-    swiftFile: "ios/App/API.generated.swift", kotlin: Kotlin(file: kotlinFile, package: "app.api"),
-    server: nil)
+    swiftFolder: "ios/App/",
+    kotlin: Kotlin(sourceRoot: "android/app/src/main/java/", package: "app.api"), server: nil)
 }
 
 /// The file of a method whose Input holds each struct named in a list: the API reaches them and what they hold.
@@ -82,7 +84,7 @@ struct GenerateTests {
     let get = try generate(
       config, schema: ["A.swift": put + "enum ListShelves: Get { struct Output {} }"])
     let (swiftPost, swiftGet) = (
-      try #require(post[config.swiftFile]), try #require(get[config.swiftFile])
+      try #require(post[apiFile]), try #require(get[apiFile])
     )
     let (kotlinPost, kotlinGet) = (try #require(post[kotlinFile]), try #require(get[kotlinFile]))
     let thrown = "async throws(APICallError<Failure>)"
@@ -110,7 +112,7 @@ struct GenerateTests {
   @Test func aConfigWithNoKotlinWritesNoKotlinFile() throws {
     var config = withKotlin()
     config.kotlin = nil
-    #expect(try generate(config, root: root).keys.sorted() == [config.swiftFile])
+    #expect(try generate(config, root: root).keys.sorted() == [apiFile])
   }
 
   @Test func aMissingKeyReadsAsTheZeroValueOfItsType() throws {
@@ -127,7 +129,7 @@ struct GenerateTests {
       """
     ]) { written, _ in written }
     let written = try generate(config, schema: schema)
-    let swift = try #require(written[config.swiftFile])
+    let swift = try #require(written[apiFile])
     let kotlin = try #require(written[kotlinFile])
     for line in [
       "            s: String = \"\",\n", "            b: Bool = false,\n",
@@ -190,7 +192,7 @@ struct GenerateTests {
     #expect(written.contains("@Serializable data object Extra\n"))
     let config = withKotlin()
     let sources = schema.merging(reaching(["Label", "Extra"])) { written, _ in written }
-    let swift = try #require(try generate(config, schema: sources)[config.swiftFile])
+    let swift = try #require(try generate(config, schema: sources)[apiFile])
     for timeCode in ["func time(forKey", "encode(time:", "encode(to encoder", "Date"] {
       #expect(!swift.contains(timeCode), "\(timeCode)")
     }
@@ -228,7 +230,7 @@ struct GenerateTests {
 
       """
     #expect(fields(of: "A", in: try #require(written[kotlinFile])) == want)
-    let swift = try #require(written[config.swiftFile])
+    let swift = try #require(written[apiFile])
     for line in [
       "            case createdAt = \"createdAt\"\n", "            case urlPath = \"urlPath\"\n",
       "            case page_size = \"page_size\"\n",
@@ -275,15 +277,14 @@ struct GenerateTests {
 
   @Test func theStructsAreWrittenFirstThenTheMethodsByTheirFilesPathsAndTheirLines() throws {
     var config = withKotlin()
-    let serverFile = "Sources/Server/API.server.generated.swift"
-    config.server = Server(file: serverFile, apiModule: "API")
+    config.server = Server(folder: "Sources/Server/", apiModule: "API")
     let written = try generate(
       config,
       schema: [
         "B.swift": "enum Zed: SignedOut \(emptyTypes)\nenum Alpha: SignedIn \(emptyTypes)",
         "A.swift": "enum Mid_2: Get { struct Output { var notes: [Note] } }\nstruct Note {}",
       ])
-    let swift = try #require(written[config.swiftFile])
+    let swift = try #require(written[apiFile])
     let kotlin = try #require(written[kotlinFile])
     let server = try #require(written[serverFile])
     let inSwift = [
@@ -643,7 +644,7 @@ struct GenerateTests {
       "A.swift":
         "import Foundation\nstruct A { var `in`: String; var `do`: String?; var `for`: Date?; var c: Int; var await: Bool; var `inout`: Int }",
     ]
-    let written = try #require(try generate(config, schema: schema)[config.swiftFile])
+    let written = try #require(try generate(config, schema: schema)[apiFile])
     for line in [
       "        public var `in`: String\n", "            `in`: String = \"\",\n",
       "            self.`in` = `in`\n",
@@ -672,7 +673,7 @@ struct GenerateTests {
     let config = withKotlin()
     let written = try generate(
       config, schema: ["A.swift": "enum \(method): SignedIn \(emptyTypes)"])
-    let swiftText = try #require(written[config.swiftFile])
+    let swiftText = try #require(written[apiFile])
     let kotlinText = try #require(written[kotlinFile])
     #expect(
       swiftText.contains(
@@ -689,46 +690,57 @@ struct GenerateTests {
     var noFolder = withKotlin()
     noFolder.schemaFolder = ""
     var noSwift = withKotlin()
-    noSwift.swiftFile = ""
+    noSwift.swiftFolder = ""
     var inSchema = withKotlin()
-    inSchema.swiftFile = fixtureFolder + "API.generated.swift"
-    var noFile = withKotlin()
-    noFile.kotlin?.file = ""
+    inSchema.swiftFolder = fixtureFolder
+    var noSourceRoot = withKotlin()
+    noSourceRoot.kotlin?.sourceRoot = ""
     var noPackage = withKotlin()
     noPackage.kotlin?.package = ""
-    #expect(refusal(of: noFolder) == "OneRPC: schemaFolder is required")
-    #expect(refusal(of: noSwift) == "OneRPC: swiftFile is required")
-    #expect(refusal(of: noFile) == "OneRPC: kotlin.file is required")
-    #expect(refusal(of: noPackage) == "OneRPC: kotlin.package is required")
+    let noSwiftRefusal =
+      "OneRPC: swiftFolder is \"\"; write the folder API.generated.swift goes to, \"Sources/API/\""
+    #expect(
+      refusal(of: noFolder)
+        == "OneRPC: schemaFolder is \"\"; write the schema's folder, \"Schema/\"")
+    #expect(refusal(of: noSwift) == noSwiftRefusal)
+    #expect(
+      refusal(of: noSourceRoot)
+        == "OneRPC: kotlin.sourceRoot is \"\"; write the Kotlin source root, \"android/app/src/main/java/\""
+    )
+    #expect(
+      refusal(of: noPackage)
+        == "OneRPC: kotlin.package is \"\"; write the package Api.generated.kt declares, \"app.api\""
+    )
     #expect(
       refusal(of: inSchema)
-        == "OneRPC: swiftFile \(fixtureFolder)API.generated.swift is inside schemaFolder \(fixtureFolder), where it would be read as schema; write it where the server and the apps compile it"
+        == "OneRPC: swiftFolder \"\(fixtureFolder)\" is inside schemaFolder \"\(fixtureFolder)\", where its file would be read as schema; write a folder the server and the apps compile"
     )
     var missing = withKotlin()
     missing.schemaFolder = "Missing/"
     #expect {
       _ = try generate(missing, root: root)
     } throws: { error in
-      "\(error)" == "OneRPC: schemaFolder Missing/ is no folder under \(root.path)"
+      "\(error)"
+        == "OneRPC: schemaFolder \"Missing/\" is no folder under root \(root.path); write the schema's folder relative to root"
     }
     var missingAndNoSwift = missing
-    missingAndNoSwift.swiftFile = ""
+    missingAndNoSwift.swiftFolder = ""
     #expect {
       _ = try generate(missingAndNoSwift, root: root)
     } throws: { error in
-      "\(error)" == "OneRPC: swiftFile is required"
+      "\(error)" == noSwiftRefusal
     }
     var noSlash = withKotlin()
     noSlash.schemaFolder = "Schema"
     #expect(
       refusal(of: noSlash)
-        == "OneRPC: schemaFolder Schema does not end in /, as a folder's path is written here"
+        == "OneRPC: schemaFolder \"Schema\" does not end in /; write the schema's folder, \"Schema/\""
     )
     var dotted = withKotlin()
-    dotted.swiftFile = "./" + fixtureFolder + "API.generated.swift"
+    dotted.swiftFolder = "./" + fixtureFolder
     #expect(
       refusal(of: dotted)
-        == "OneRPC: swiftFile ./\(fixtureFolder)API.generated.swift is inside schemaFolder \(fixtureFolder), where it would be read as schema; write it where the server and the apps compile it"
+        == "OneRPC: swiftFolder \"./\(fixtureFolder)\" is inside schemaFolder \"\(fixtureFolder)\", where its file would be read as schema; write a folder the server and the apps compile"
     )
   }
 
@@ -737,11 +749,10 @@ struct GenerateTests {
       "A.swift": "enum PutNote: SignedIn \(emptyTypes)\nenum ListShelves: SignedOut \(emptyTypes)"
     ]
     var config = withKotlin()
-    #expect(try generate(config, schema: schema).keys.sorted() == [kotlinFile, config.swiftFile])
-    let serverFile = "Sources/Server/API.server.generated.swift"
-    config.server = Server(file: serverFile, apiModule: "NotesAPI")
+    #expect(try generate(config, schema: schema).keys.sorted() == [kotlinFile, apiFile])
+    config.server = Server(folder: "Sources/Server/", apiModule: "NotesAPI")
     let files = try generate(config, schema: schema)
-    #expect(files.keys.sorted() == [serverFile, kotlinFile, config.swiftFile])
+    #expect(files.keys.sorted() == [serverFile, kotlinFile, apiFile])
     let server = try #require(files[serverFile])
     #expect(server.contains("\nimport NotesAPI\n"), "the server's file is\n\(server)")
     for function in ["putNote", "listShelves"] {
@@ -916,7 +927,7 @@ struct GenerateTests {
       }
       """
     let written = try generate(withKotlin(), schema: ["A.swift": source], errorBody: false)
-    let swift = try #require(written["ios/App/API.generated.swift"])
+    let swift = try #require(written[apiFile])
     let kotlin = try #require(written[kotlinFile])
     let nested = """
           public enum PutNote {
@@ -966,12 +977,11 @@ struct GenerateTests {
 
   @Test func theStructWrittenErrorIsWhatAClientThrowsAndWhatAServersFailureGives() throws {
     var config = withKotlin()
-    let serverFile = "Sources/Server/API.server.generated.swift"
-    config.server = Server(file: serverFile, apiModule: "API")
+    config.server = Server(folder: "Sources/Server/", apiModule: "API")
     let source = "struct Refused: Error { var code: String }\nenum Put: SignedIn \(emptyTypes)"
     let written = try generate(config, schema: ["A.swift": source], errorBody: false)
     for (file, want) in [
-      (config.swiftFile, "    case refused(method: String, status: Int, error: API.Refused)\n"),
+      (apiFile, "    case refused(method: String, status: Int, error: API.Refused)\n"),
       (kotlinFile, "class ApiRefused(val method: String, val status: Int, val error: Refused) :\n"),
       (kotlinFile, "private val apiErrorBodySerializer = Refused.serializer()\n"),
       (serverFile, "    var body: API.Refused { get }\n"),
@@ -1017,37 +1027,75 @@ struct GenerateTests {
   @Test func anEmptyPathPrefixIsTaken() throws {
     var config = withKotlin()
     config.pathPrefix = ""
-    let swift = try #require(try generate(config, root: root)[config.swiftFile])
+    let swift = try #require(try generate(config, root: root)[apiFile])
     #expect(swift.contains("public static let pathPrefix = \"\"\n"))
   }
 
   @Test func theGeneratedFilesHoldThePathPrefixAsTheConfigWritesIt() throws {
     let written = try generate(withKotlin(), root: root)
     #expect(
-      try #require(written["ios/App/API.generated.swift"]).contains(
+      try #require(written[apiFile]).contains(
         "public static let pathPrefix = \"v1/\"\n"))
     #expect(try #require(written[kotlinFile]).contains("const val API_PATH_PREFIX = \"v1/\"\n"))
   }
 
-  @Test func generateRefusesAFileOfTheWrongLanguageAndAPackageThatIsNoName() {
-    var swapped = withKotlin()
-    swapped.swiftFile = kotlinFile
-    var noSuffix = withKotlin()
-    noSuffix.kotlin?.file = "android/Api"
+  @Test func generateRefusesAPackageThatIsNoName() {
     var badPackage = withKotlin()
     badPackage.kotlin?.package = "app-api.1x"
     var reserved = withKotlin()
     reserved.kotlin?.package = "app.in"
-    #expect(refusal(of: swapped) == "OneRPC: swiftFile \(kotlinFile) does not end in .swift")
-    #expect(refusal(of: noSuffix) == "OneRPC: kotlin.file android/Api does not end in .kt")
     #expect(
       refusal(of: badPackage)
-        == "OneRPC: kotlin.package app-api.1x is not names joined by dots (app.api), each a letter then letters, digits and _, and no word Kotlin reserves"
+        == "OneRPC: kotlin.package \"app-api.1x\" is not names joined by dots, \"app.api\", each a letter then letters, digits and _, and no word Kotlin reserves"
     )
     #expect(
       refusal(of: reserved)
-        == "OneRPC: kotlin.package app.in is not names joined by dots (app.api), each a letter then letters, digits and _, and no word Kotlin reserves"
+        == "OneRPC: kotlin.package \"app.in\" is not names joined by dots, \"app.api\", each a letter then letters, digits and _, and no word Kotlin reserves"
     )
+  }
+
+  @Test func writePutsTheThreeFilesAtTheirFixedNamesAndTheKotlinFileUnderItsPackagesFolders()
+    throws
+  {
+    var config = withKotlin()
+    config.kotlin = Kotlin(sourceRoot: "android/src/", package: "com.example.api")
+    config.server = Server(folder: "Sources/Server/", apiModule: "API")
+    let folder = FileManager.default.temporaryDirectory.appending(
+      path: "OneRPC-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let sources = folder.appending(path: fixtureFolder)
+    try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+    try Data(try fixture().utf8).write(to: sources.appending(path: "Wire.swift"))
+    try write(config, root: folder)
+    let written = try FileManager.default.subpathsOfDirectory(atPath: folder.path)
+      .filter { $0.contains(".generated.") }.sorted()
+    #expect(
+      written == [
+        "Sources/Server/API.server.generated.swift",
+        "android/src/com/example/api/Api.generated.kt",
+        "ios/App/API.generated.swift",
+      ])
+    let kotlin = try String(
+      contentsOf: folder.appending(path: "android/src/com/example/api/Api.generated.kt"),
+      encoding: .utf8)
+    #expect(kotlin.contains("\npackage com.example.api\n"))
+  }
+
+  @Test func writeLeavesAHandWrittenFileOfTheSwiftFolderAsItIs() throws {
+    let config = withKotlin()
+    let folder = FileManager.default.temporaryDirectory.appending(
+      path: "OneRPC-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let sources = folder.appending(path: fixtureFolder)
+    try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+    try Data(try fixture().utf8).write(to: sources.appending(path: "Wire.swift"))
+    let handWritten = folder.appending(path: "ios/App/Placeholder.swift")
+    try FileManager.default.createDirectory(
+      at: handWritten.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("// written by hand\n".utf8).write(to: handWritten)
+    try write(config, root: folder)
+    #expect(try String(contentsOf: handWritten, encoding: .utf8) == "// written by hand\n")
+    #expect(FileManager.default.fileExists(atPath: folder.appending(path: apiFile).path))
   }
 
   @Test func staleFilesNamesAMissingFileAndOneThatDiffers() throws {
@@ -1059,15 +1107,15 @@ struct GenerateTests {
     try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
     try Data(try fixture().utf8).write(to: sources.appending(path: "Wire.swift"))
     try Data("this is no Swift {".utf8).write(to: sources.appending(path: "notes.txt"))
-    #expect(try staleFiles(config, root: folder) == [kotlinFile, config.swiftFile])
+    #expect(try staleFiles(config, root: folder) == [kotlinFile, apiFile])
     try write(config, root: folder)
     #expect(try staleFiles(config, root: folder) == [])
     try Data("// edited by hand\n".utf8).write(to: folder.appending(path: kotlinFile))
     #expect(try staleFiles(config, root: folder) == [kotlinFile])
-    var swift = try Data(contentsOf: folder.appending(path: config.swiftFile))
+    var swift = try Data(contentsOf: folder.appending(path: apiFile))
     swift[swift.count - 2] = UInt8(ascii: "!")
-    try swift.write(to: folder.appending(path: config.swiftFile))
-    #expect(try staleFiles(config, root: folder) == [kotlinFile, config.swiftFile])
+    try swift.write(to: folder.appending(path: apiFile))
+    #expect(try staleFiles(config, root: folder) == [kotlinFile, apiFile])
   }
 
   @Test func aSchemaFileThatIsNotUTF8IsRefusedByItsPath() throws {
@@ -1097,7 +1145,8 @@ struct GenerateTests {
     }
     #expect(
       refusal?.description
-        == "OneRPC: schemaFolder \(fixtureFolder) is no folder under \(holder.path)")
+        == "OneRPC: schemaFolder \"\(fixtureFolder)\" is no folder under root \(folder.path); write the schema's folder relative to root"
+    )
   }
 
   @Test func ofSeveralFilesThatAreNotUTF8TheFirstByItsPathIsNamed() throws {
@@ -1123,7 +1172,7 @@ struct GenerateTests {
 
   @Test func aGeneratedFileMayBeOutsideRoot() throws {
     var config = withKotlin()
-    config.kotlin?.file = "../android/Api.generated.kt"
+    config.kotlin?.sourceRoot = "../android/"
     let folder = FileManager.default.temporaryDirectory.appending(
       path: "OneRPC-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -1134,10 +1183,10 @@ struct GenerateTests {
     try write(config, root: packageRoot)
     #expect(
       FileManager.default.fileExists(
-        atPath: folder.appending(path: "android/Api.generated.kt").path))
+        atPath: folder.appending(path: "android/app/api/Api.generated.kt").path))
     #expect(try staleFiles(config, root: packageRoot) == [])
     try FileManager.default.removeItem(at: folder.appending(path: "android"))
-    #expect(try staleFiles(config, root: packageRoot) == ["../android/Api.generated.kt"])
+    #expect(try staleFiles(config, root: packageRoot) == ["../android/app/api/Api.generated.kt"])
   }
 
   private func fixture() throws -> String {

@@ -82,9 +82,8 @@ import OneRPC
 
 func config() -> Config {
   Config(
-    pathPrefix: "v1/", schemaFolder: "Schema/", swiftFile: "Sources/API/API.generated.swift",
-    kotlin: Kotlin(file: "android/app/src/main/java/app/api/Api.generated.kt", package: "app.api"),
-    server: nil)
+    pathPrefix: "v1/", schemaFolder: "Schema/", swiftFolder: "Sources/API/",
+    kotlin: Kotlin(sourceRoot: "android/app/src/main/java/", package: "app.api"), server: nil)
 }
 
 do {
@@ -120,14 +119,16 @@ import Testing
 - `pathPrefix`: what every method's path starts with, relative to the server's base URL: `""` or folders each ending
   in a slash, `"v1/"`. The generated files hold it as `API.pathPrefix` and `API_PATH_PREFIX`.
 - `schemaFolder`: the schema's folder, ending in `/`, read with its subfolders.
-- `swiftFile`, `kotlin.file`: where the files go, relative to the root given; a path may leave it
-  (`../android/…`), and `swiftFile` is outside `schemaFolder`. Name them `*.generated.swift` and `*.generated.kt`, so
-  tools and agents can tell a generated file by its name. `kotlin.package` is the package the Kotlin file declares
-  (`app.api`). `kotlin: nil` writes no Kotlin file.
-- `server`: `Server(file:apiModule:)`, the file of the server's handlers and the module that compiles `swiftFile`,
-  which it imports; name the file `*.generated.swift` too, outside `schemaFolder` and in another folder than
-  `swiftFile`'s, a target the apps do not compile. `server: nil` writes
-  none.
+- `swiftFolder`: the folder `API.generated.swift` is written to, a target the server and the apps compile.
+- `kotlin`: `Kotlin(sourceRoot:package:)`, the Kotlin source root folder and the package the file declares
+  (`app.api`); the file is `Api.generated.kt` under the package's folders,
+  `android/app/src/main/java/app/api/Api.generated.kt`. `kotlin: nil` writes no Kotlin file.
+- `server`: `Server(folder:apiModule:)`, the folder `API.server.generated.swift`, the server's handlers, is written
+  to, and the module that compiles `API.generated.swift`, which it imports. The folder is another than `swiftFolder`,
+  a target the apps do not compile. `server: nil` writes none.
+- Each folder is relative to the root given and ends in `/`; it may leave root (`../android/`). `swiftFolder` and
+  `server.folder` are outside `schemaFolder`. The files' names are fixed, so tools and agents can tell a generated
+  file by its name, and generating overwrites no other file.
 
 ## Client
 

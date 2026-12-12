@@ -4,19 +4,19 @@ import Testing
 
 private func config() -> Config {
   Config(
-    pathPrefix: "v1/", schemaFolder: "Schema/", swiftFile: "Sources/API/API.generated.swift",
-    kotlin: Kotlin(file: "android/Api.generated.kt", package: "app.api"), server: nil)
+    pathPrefix: "v1/", schemaFolder: "Schema/", swiftFolder: "Sources/API/",
+    kotlin: Kotlin(sourceRoot: "android/", package: "app.api"), server: nil)
 }
 
 private let packageRule =
-  "is not names joined by dots (app.api), each a letter then letters, digits and _, and no word Kotlin reserves"
+  "is not names joined by dots, \"app.api\", each a letter then letters, digits and _, and no word Kotlin reserves"
 
 struct ConfigTests {
   @Test(arguments: ["app..api", ".app", "app."])
   func aPackageWithNoNameBeforeOrAfterADotIsRefused(package: String) {
     var config = config()
     config.kotlin?.package = package
-    #expect(throws: Refusal("kotlin.package \(package) \(packageRule)")) {
+    #expect(throws: Refusal("kotlin.package \"\(package)\" \(packageRule)")) {
       _ = try checked(config)
     }
   }
@@ -33,12 +33,62 @@ struct ConfigTests {
     _ = try checked(config)
   }
 
-  @Test func aSwiftFileThatComesBackIntoTheSchemaFolderThroughDotDotIsRefused() {
+  @Test func theThreeFilesHaveFixedNamesInTheirFoldersAndTheKotlinFileIsUnderItsPackagesFolders()
+    throws
+  {
     var config = config()
-    config.swiftFile = "Sources/../Schema/API.generated.swift"
+    config.kotlin = Kotlin(sourceRoot: "../android/src/", package: "com.example.api")
+    config.server = Server(folder: "Sources/Server/", apiModule: "API")
+    let checked = try checked(config)
+    #expect(checked.apiPath == "Sources/API/API.generated.swift")
+    #expect(checked.server?.path == "Sources/Server/API.server.generated.swift")
+    #expect(checked.kotlin?.path == "../android/src/com/example/api/Api.generated.kt")
+  }
+
+  @Test(arguments: [
+    ("schemaFolder", "the schema's folder, \"Schema/\""),
+    ("swiftFolder", "the folder API.generated.swift goes to, \"Sources/API/\""),
+    ("server.folder", "the folder API.server.generated.swift goes to, \"Sources/Server/\""),
+    ("server.apiModule", "the module that compiles API.generated.swift, \"API\""),
+    ("kotlin.sourceRoot", "the Kotlin source root, \"android/app/src/main/java/\""),
+    ("kotlin.package", "the package Api.generated.kt declares, \"app.api\""),
+  ])
+  func anEmptyValueIsRefusedWithWhatToWrite(name: String, write: String) {
+    #expect(throws: Refusal("\(name) is \"\"; write \(write)")) {
+      _ = try checked(with(name, ""))
+    }
+  }
+
+  @Test(arguments: [
+    ("schemaFolder", "Schema", "the schema's folder, \"Schema/\""),
+    ("swiftFolder", "Sources/API", "the folder API.generated.swift goes to, \"Sources/API/\""),
+    (
+      "swiftFolder", "Sources/API/Placeholder.swift",
+      "the folder API.generated.swift goes to, \"Sources/API/\""
+    ),
+    (
+      "server.folder", "Sources/Server",
+      "the folder API.server.generated.swift goes to, \"Sources/Server/\""
+    ),
+    (
+      "kotlin.sourceRoot", "android/app/src/main/java/app/api/Api.generated.kt",
+      "the Kotlin source root, \"android/app/src/main/java/\""
+    ),
+  ])
+  func aFolderThatDoesNotEndInASlashIsRefusedWithWhatToWrite(
+    name: String, folder: String, write: String
+  ) {
+    #expect(throws: Refusal("\(name) \"\(folder)\" does not end in /; write \(write)")) {
+      _ = try checked(with(name, folder))
+    }
+  }
+
+  @Test func aSwiftFolderThatComesBackIntoTheSchemaFolderThroughDotDotIsRefused() {
+    var config = config()
+    config.swiftFolder = "Sources/../Schema/"
     #expect(
       throws: Refusal(
-        "swiftFile Sources/../Schema/API.generated.swift is inside schemaFolder Schema/, where it would be read as schema; write it where the server and the apps compile it"
+        "swiftFolder \"Sources/../Schema/\" is inside schemaFolder \"Schema/\", where its file would be read as schema; write a folder the server and the apps compile"
       )
     ) {
       _ = try checked(config)
@@ -46,21 +96,21 @@ struct ConfigTests {
   }
 
   @Test(arguments: [
-    ("../shared/Schema/", "../shared/Schema/API.generated.swift"),
-    ("../Schema/", "../Schema/Sub/API.generated.swift"),
-    ("../", "Sources/API/API.generated.swift"),
-    ("../../", "../API.generated.swift"),
-    ("./", "API.generated.swift"),
+    ("../shared/Schema/", "../shared/Schema/"),
+    ("../Schema/", "../Schema/Sub/"),
+    ("../", "Sources/API/"),
+    ("../../", "../"),
+    ("./", "./"),
   ])
-  func aSwiftFileInsideASchemaFolderThatDotDotPlacesIsRefused(
-    schemaFolder: String, swiftFile: String
+  func aSwiftFolderInsideASchemaFolderThatDotDotPlacesIsRefused(
+    schemaFolder: String, swiftFolder: String
   ) {
     var config = config()
     config.schemaFolder = schemaFolder
-    config.swiftFile = swiftFile
+    config.swiftFolder = swiftFolder
     #expect(
       throws: Refusal(
-        "swiftFile \(swiftFile) is inside schemaFolder \(schemaFolder), where it would be read as schema; write it where the server and the apps compile it"
+        "swiftFolder \"\(swiftFolder)\" is inside schemaFolder \"\(schemaFolder)\", where its file would be read as schema; write a folder the server and the apps compile"
       )
     ) {
       _ = try checked(config)
@@ -68,51 +118,39 @@ struct ConfigTests {
   }
 
   @Test(arguments: [
-    ("../shared/Schema/", "Sources/API/API.generated.swift"),
-    ("../shared/Schema/", "shared/Schema/API.generated.swift"),
-    ("Schema/", "../Schema/API.generated.swift"),
-    ("../", "../../API.generated.swift"),
-    ("./", "../API.generated.swift"),
+    ("../shared/Schema/", "Sources/API/"),
+    ("../shared/Schema/", "shared/Schema/"),
+    ("Schema/", "../Schema/"),
+    ("../", "../../"),
+    ("./", "../"),
   ])
-  func aSwiftFileOutsideASchemaFolderThatDotDotPlacesIsTaken(
-    schemaFolder: String, swiftFile: String
+  func aSwiftFolderOutsideASchemaFolderThatDotDotPlacesIsTaken(
+    schemaFolder: String, swiftFolder: String
   )
     throws
   {
     var config = config()
     config.schemaFolder = schemaFolder
-    config.swiftFile = swiftFile
+    config.swiftFolder = swiftFolder
     _ = try checked(config)
   }
 
   @Test(arguments: [
     (
-      Server(file: "", apiModule: "API"),
-      "OneRPC: server.file is required"
+      Server(folder: "Sources/Server/", apiModule: "Sources/API"),
+      "OneRPC: server.apiModule \"Sources/API\" is not a module's name, a letter then letters, digits and _; write the module that compiles API.generated.swift, \"API\""
     ),
     (
-      Server(file: "Sources/Server/API.server.generated.swift", apiModule: ""),
-      "OneRPC: server.apiModule is required"
+      Server(folder: "Schema/Server/", apiModule: "API"),
+      "OneRPC: server.folder \"Schema/Server/\" is inside schemaFolder \"Schema/\", where its file would be read as schema; write a folder the server alone compiles"
     ),
     (
-      Server(file: "Sources/Server/API.server.generated", apiModule: "API"),
-      "OneRPC: server.file Sources/Server/API.server.generated does not end in .swift"
+      Server(folder: "./Sources/Server/../API/", apiModule: "API"),
+      "OneRPC: server.folder \"./Sources/Server/../API/\" is swiftFolder, which the apps compile; write the folder of a server's module that imports API"
     ),
     (
-      Server(file: "Sources/Server/API.server.generated.swift", apiModule: "Sources/API"),
-      "OneRPC: server.apiModule Sources/API is not a module's name, a letter then letters, digits and _: the module that compiles swiftFile"
-    ),
-    (
-      Server(file: "Schema/API.server.generated.swift", apiModule: "API"),
-      "OneRPC: server.file Schema/API.server.generated.swift is inside schemaFolder Schema/, where it would be read as schema; write it where the server compiles it"
-    ),
-    (
-      Server(file: "./Sources/Server/../API/API.generated.swift", apiModule: "API"),
-      "OneRPC: server.file ./Sources/Server/../API/API.generated.swift is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports API"
-    ),
-    (
-      Server(file: "Sources/API/API.server.generated.swift", apiModule: "API"),
-      "OneRPC: server.file Sources/API/API.server.generated.swift is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports API"
+      Server(folder: "Sources/API/", apiModule: "API"),
+      "OneRPC: server.folder \"Sources/API/\" is swiftFolder, which the apps compile; write the folder of a server's module that imports API"
     ),
   ])
   func aServerThatCannotBeWrittenIsRefused(server: Server, refusal: String) {
@@ -122,4 +160,20 @@ struct ConfigTests {
       try checked(config)
     }
   }
+}
+
+/// A Config with a server and a Kotlin file, and one of its values, named as a refusal names it, set.
+private func with(_ name: String, _ value: String) -> Config {
+  var config = config()
+  config.server = Server(folder: "Sources/Server/", apiModule: "API")
+  switch name {
+  case "schemaFolder": config.schemaFolder = value
+  case "swiftFolder": config.swiftFolder = value
+  case "server.folder": config.server?.folder = value
+  case "server.apiModule": config.server?.apiModule = value
+  case "kotlin.sourceRoot": config.kotlin?.sourceRoot = value
+  case "kotlin.package": config.kotlin?.package = value
+  default: preconditionFailure("\(name) is no value of a Config")
+  }
+  return config
 }
