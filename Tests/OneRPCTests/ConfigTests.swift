@@ -109,18 +109,6 @@ struct ConfigTests {
       written.keys.sorted() == ["Sources/API/API.generated.swift", "android/Api.generated.kt"])
   }
 
-  @Test func theKotlinTargetHoldsEachPostWithItsInputAndOutput() throws {
-    var config = config()
-    config.methods = [
-      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn),
-      .post(name: "Ping", input: "Extra", output: "Pong", access: .signedIn),
-    ]
-    let posts = try #require(try checked(config).kotlin).posts
-    #expect(posts.map(\.name) == ["PutNote", "Ping"])
-    #expect(posts.map(\.input) == ["PutNoteInput", "Extra"])
-    #expect(posts.map(\.output) == ["PutNoteOutput", "Pong"])
-  }
-
   @Test(arguments: [
     (
       Server(file: "", apiModule: "API"),

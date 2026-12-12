@@ -39,10 +39,10 @@ class ApiWireTest {
     assertEquals("PutNoteInput", sample("PutNoteInput"), roundTripped(PutNoteInput.serializer(), sample("PutNoteInput")))
     assertEquals("Shelf", sample("Shelf"), roundTripped(Shelf.serializer(), sample("Shelf")))
     assertEquals("PutNoteOutput", sample("PutNoteOutput"), roundTripped(PutNoteOutput.serializer(), sample("PutNoteOutput")))
-    assertEquals("ListShelvesInput", sample("ListShelvesInput"), roundTripped(ListShelvesInput.serializer(), sample("ListShelvesInput")))
     assertEquals("Extra", sample("Extra"), roundTripped(Extra.serializer(), sample("Extra")))
     assertEquals("ListShelvesOutput", sample("ListShelvesOutput"), roundTripped(ListShelvesOutput.serializer(), sample("ListShelvesOutput")))
     assertEquals("ErrorBody", sample("ErrorBody"), roundTripped(ErrorBody.serializer(), sample("ErrorBody")))
+    assertEquals("ListShelvesInput", sample("ListShelvesInput"), roundTripped(ListShelvesInput.serializer(), sample("ListShelvesInput")))
     assertEquals(8, samples.size)
   }
 
@@ -62,9 +62,6 @@ class ApiWireTest {
       assertEquals("PutNoteOutput from $json", PutNoteOutput(), decoded(PutNoteOutput.serializer(), json))
     }
     for (json in listOf("{}", "{}", unknownKey)) {
-      assertEquals("ListShelvesInput from $json", ListShelvesInput, decoded(ListShelvesInput.serializer(), json))
-    }
-    for (json in listOf("{}", "{}", unknownKey)) {
       assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))
     }
     for (json in listOf("{}", "{\"shelves\":null,\"url_path\":null,\"marker\":null,\"last_marker\":null,\"markers\":null}", unknownKey)) {
@@ -72,6 +69,9 @@ class ApiWireTest {
     }
     for (json in listOf("{}", "{\"code\":null,\"message\":null}", unknownKey)) {
       assertEquals("ErrorBody from $json", ErrorBody(), decoded(ErrorBody.serializer(), json))
+    }
+    for (json in listOf("{}", "{}", unknownKey)) {
+      assertEquals("ListShelvesInput from $json", ListShelvesInput, decoded(ListShelvesInput.serializer(), json))
     }
   }
 

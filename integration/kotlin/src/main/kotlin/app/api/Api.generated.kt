@@ -91,8 +91,6 @@ data class PutNoteOutput(
     @SerialName("shelf") val shelf: Shelf = Shelf(),
 )
 
-@Serializable data object ListShelvesInput
-
 @Serializable data object Extra
 
 @Serializable
@@ -110,27 +108,86 @@ data class ErrorBody(
     @SerialName("message") val message: String = "",
 )
 
+@Serializable data object ListShelvesInput
+
 /** What every method's path starts with, relative to the server's base URL. */
 const val API_PATH_PREFIX = "v1/"
 
-/**
- * Sends one call: POST [API_PATH_PREFIX] + method with the input as JSON, written and read with
- * [ApiJson]. An error response throws.
- */
-interface ApiTransport {
-  suspend fun <I, O> post(
-      method: String,
-      input: I,
-      inputSerializer: KSerializer<I>,
-      outputSerializer: KSerializer<O>,
-  ): O
+enum class ApiVerb {
+  GET,
+  POST,
 }
 
-suspend fun ApiTransport.putNote(input: PutNoteInput): PutNoteOutput =
-    post("PutNote", input, PutNoteInput.serializer(), PutNoteOutput.serializer())
+/**
+ * One request of the API: [path] is relative to the server's base URL, and [body] is the JSON a
+ * POST carries, null for a GET.
+ */
+data class ApiRequest(val verb: ApiVerb, val path: String, val body: String?)
 
-suspend fun ApiTransport.listShelves(input: ListShelvesInput): ListShelvesOutput =
-    post("ListShelves", input, ListShelvesInput.serializer(), ListShelvesOutput.serializer())
+/** What the server answered, whatever its status. */
+data class ApiResponse(val status: Int, val body: String)
+
+/**
+ * Sends one request to the server, its verb, path and body, and returns the answer, whatever the
+ * status; send throws when no answer came.
+ */
+fun interface ApiTransport {
+  suspend fun send(request: ApiRequest): ApiResponse
+}
+
+/** What a method's client function throws, besides what send threw. */
+sealed class ApiCallException(message: String, cause: Throwable?) : Exception(message, cause)
+
+/** The input is one JSON cannot hold (a Double that is no number); nothing was sent. */
+class ApiUnwritableInput(val method: String, cause: IllegalArgumentException) :
+    ApiCallException("$method's input is not written as JSON", cause)
+
+/** The server answered with another status than 200. */
+class ApiRefused(val method: String, val response: ApiResponse) :
+    ApiCallException("$method was answered ${response.status}: ${response.body}", null)
+
+/** The body of a 200 is not the method's output as JSON. */
+class ApiUnreadableOutput(
+    val method: String,
+    val response: ApiResponse,
+    cause: IllegalArgumentException,
+) : ApiCallException("$method's output is not read from ${response.body}", cause)
+
+private suspend fun <O> ApiTransport.answer(
+    request: ApiRequest,
+    method: String,
+    serializer: KSerializer<O>,
+): O {
+  val response = send(request)
+  if (response.status != 200) throw ApiRefused(method, response)
+  try {
+    return ApiJson.decodeFromString(serializer, response.body)
+  } catch (e: IllegalArgumentException) {
+    // a SerializationException is one, and the time serializer refuses a text with one
+    throw ApiUnreadableOutput(method, response, e)
+  }
+}
+
+private fun <I> body(input: I, method: String, serializer: KSerializer<I>): String =
+    try {
+      ApiJson.encodeToString(serializer, input)
+    } catch (e: IllegalArgumentException) {
+      throw ApiUnwritableInput(method, e)
+    }
+
+suspend fun ApiTransport.putNote(input: PutNoteInput): PutNoteOutput =
+    answer(
+        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "PutNote", body(input, "PutNote", PutNoteInput.serializer())),
+        "PutNote",
+        PutNoteOutput.serializer(),
+    )
+
+suspend fun ApiTransport.listShelves(): ListShelvesOutput =
+    answer(ApiRequest(ApiVerb.GET, API_PATH_PREFIX + "ListShelves", null), "ListShelves", ListShelvesOutput.serializer())
 
 suspend fun ApiTransport.putDraft(input: PutNoteInput): PutNoteOutput =
-    post("PutDraft", input, PutNoteInput.serializer(), PutNoteOutput.serializer())
+    answer(
+        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "PutDraft", body(input, "PutDraft", PutNoteInput.serializer())),
+        "PutDraft",
+        PutNoteOutput.serializer(),
+    )

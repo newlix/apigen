@@ -95,7 +95,7 @@ func swiftText(
   if structures.contains(where: \.hasTime) {
     out += swiftTimeCoding
   }
-  out += transport(methods: methods)
+  out += client(methods: methods)
   return out
 }
 
@@ -174,35 +174,122 @@ func swiftName(_ name: String) -> String {
   Parser.parse(source: "func \(name)() {}").hasError ? "`\(name)`" : name
 }
 
-private func transport(methods: [Method]) -> String {
-  let hasGet = methods.contains {
-    if case .get = $0 { true } else { false }
-  }
-  var out = """
-    /// Sends one call: POST API.pathPrefix + method with the input as JSON\(hasGet ? ", or GET\n/// API.pathPrefix + method with no body" : ""). An error response
-    /// throws; the conforming client decides the error type.
-    public protocol APITransport: Sendable {
-        func post<Input: Encodable & Sendable, Output: Decodable & Sendable>(_ method: String, _ input: Input) async throws -> Output
+private let clientTypes = #"""
+  /// One request of the API: name is its method's, the path after API.pathPrefix.
+  public enum APIRequest: Hashable, Sendable {
+      case get(name: String)
+      case post(name: String, body: Data)
 
-    """
-  if hasGet {
-    out += "    func get<Output: Decodable & Sendable>(_ method: String) async throws -> Output\n"
+      public var verb: APIVerb {
+          switch self {
+          case .get: .get
+          case .post: .post
+          }
+      }
+
+      /// Relative to the server's base URL.
+      public var path: String {
+          switch self {
+          case .get(let name), .post(let name, _): API.pathPrefix + name
+          }
+      }
+
+      /// The JSON a POST carries; a GET carries none.
+      public var body: Data? {
+          switch self {
+          case .get: nil
+          case .post(_, let body): body
+          }
+      }
   }
-  out += "}\n"
-  out += "\nextension APITransport {\n"
+
+  public enum APIVerb: String, Sendable {
+      case get = "GET"
+      case post = "POST"
+  }
+
+  /// What the server answered, whatever its status.
+  public struct APIResponse: Hashable, Sendable {
+      public var status: Int
+      public var body: Data
+
+      public init(status: Int, body: Data) {
+          self.status = status
+          self.body = body
+      }
+  }
+
+  /// Sends one request to the server, its verb, path and body, and returns the answer, whatever the
+  /// status; send throws when no answer came.
+  public protocol APITransport: Sendable {
+      associatedtype Failure: Error
+
+      func send(_ request: APIRequest) async throws(Failure) -> APIResponse
+  }
+
+  /// Everything a method's client function throws.
+  public enum APICallError<Failure: Error>: Error {
+      /// The input is one JSON cannot hold (a Double that is no number); nothing was sent.
+      case unwritableInput(method: String, why: String)
+      /// No answer came: what send threw.
+      case notSent(method: String, failure: Failure)
+      /// The server answered with another status than 200.
+      case refused(method: String, response: APIResponse)
+      /// The body of a 200 is not the method's output as JSON.
+      case unreadableOutput(method: String, response: APIResponse, why: String)
+  }
+
+  extension APICallError: Equatable where Failure: Equatable {}
+
+
+  """#
+
+private let clientAnswer = #"""
+      func answer<Output: Decodable & Sendable>(to request: APIRequest, of method: String) async throws(APICallError<Failure>) -> Output {
+          let response: APIResponse
+          do { response = try await send(request) } catch { throw .notSent(method: method, failure: error) }
+          guard response.status == 200 else { throw .refused(method: method, response: response) }
+          do {
+              return try JSONDecoder().decode(Output.self, from: response.body)
+          } catch {
+              throw .unreadableOutput(method: method, response: response, why: "\(error)")
+          }
+      }
+
+  """#
+
+private let clientBody = #"""
+
+      func body<Input: Encodable>(_ input: Input, of method: String) throws(APICallError<Failure>) -> Data {
+          let encoder = JSONEncoder()
+          encoder.outputFormatting = [.sortedKeys]
+          do {
+              return try encoder.encode(input)
+          } catch {
+              throw .unwritableInput(method: method, why: "\(error)")
+          }
+      }
+
+  """#
+
+private func client(methods: [Method]) -> String {
+  var out = clientTypes
+  out += "extension APITransport {\n"
   for (index, method) in methods.enumerated() {
     if index > 0 {
       out += "\n"
     }
     let function = swiftName(lowercasingFirst(method.name))
+    let thrown = "async throws(APICallError<Failure>)"
     switch method {
     case .get(let name, let output):
-      out += "    public func \(function)() async throws -> API.\(output) {\n"
-      out += "        try await get(\"\(name)\")\n    }\n"
+      out += "    public func \(function)() \(thrown) -> API.\(output) {\n"
+      out += "        try await answer(to: .get(name: \"\(name)\"), of: \"\(name)\")\n    }\n"
     case .post(let name, let input, let output, _):
-      out += "    public func \(function)(_ input: API.\(input)) async throws -> API.\(output) {\n"
-      out += "        try await post(\"\(name)\", input)\n    }\n"
+      out += "    public func \(function)(_ input: API.\(input)) \(thrown) -> API.\(output) {\n"
+      out +=
+        "        try await answer(to: .post(name: \"\(name)\", body: try body(input, of: \"\(name)\")), of: \"\(name)\")\n    }\n"
     }
   }
-  return out + "}\n"
+  return out + "}\n\nprivate extension APITransport {\n" + clientAnswer + clientBody + "}\n"
 }

@@ -8,13 +8,13 @@ struct CheckedConfig {
   let pathPrefix: String
   let schemaFolder: String
   let swiftFile: String
-  let kotlin: KotlinTarget?
+  let kotlin: Kotlin?
   let server: Server?
 
   /// fileprivate: checked(_:) alone makes one.
   fileprivate init(
     methods: [Method], otherTypes: [String], pathPrefix: String, schemaFolder: String,
-    swiftFile: String, kotlin: KotlinTarget?, server: Server?
+    swiftFile: String, kotlin: Kotlin?, server: Server?
   ) {
     self.methods = methods
     self.otherTypes = otherTypes
@@ -24,18 +24,6 @@ struct CheckedConfig {
     self.kotlin = kotlin
     self.server = server
   }
-}
-
-struct KotlinTarget {
-  let file: String
-  let package: String
-  let posts: [Post]
-}
-
-struct Post {
-  let name: String
-  let input: String
-  let output: String
 }
 
 func generated(_ config: CheckedConfig, sources: [String: String]) throws(Refusal)
@@ -62,7 +50,8 @@ func generated(_ config: CheckedConfig, sources: [String: String]) throws(Refusa
   ]
   if let kotlin = config.kotlin {
     written[kotlin.file] = kotlinText(
-      kotlin, pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder, structures: found)
+      methods: config.methods, package: kotlin.package, pathPrefix: config.pathPrefix,
+      schemaFolder: config.schemaFolder, structures: found)
   }
   if let server = config.server {
     written[server.file] = serverText(
@@ -167,7 +156,6 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
     )
   }
   var functions: [String: String] = [:]
-  var posts: [Post] = []
   for method in config.methods {
     if !isIdentifier(method.name) {
       throw Refusal(
@@ -179,21 +167,11 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
         "the methods \(other) and \(method.name) have one client function, \(lowercasingFirst(method.name))"
       )
     }
-    switch method {
-    case .post(let name, let input, let output, _):
-      posts.append(Post(name: name, input: input, output: output))
-    case .get(let name, _):
-      if config.kotlin != nil {
-        throw Refusal(
-          "\(name) is a get method, which has no Kotlin client; set kotlin to nil, or make it a post"
-        )
-      }
-    }
   }
   return CheckedConfig(
     methods: config.methods, otherTypes: config.otherTypes, pathPrefix: config.pathPrefix,
     schemaFolder: config.schemaFolder, swiftFile: config.swiftFile,
-    kotlin: config.kotlin.map { KotlinTarget(file: $0.file, package: $0.package, posts: posts) },
+    kotlin: config.kotlin,
     server: config.server)
 }
 

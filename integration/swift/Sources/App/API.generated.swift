@@ -371,24 +371,105 @@ private extension KeyedEncodingContainer {
     }
 }
 
-/// Sends one call: POST API.pathPrefix + method with the input as JSON, or GET
-/// API.pathPrefix + method with no body. An error response
-/// throws; the conforming client decides the error type.
-public protocol APITransport: Sendable {
-    func post<Input: Encodable & Sendable, Output: Decodable & Sendable>(_ method: String, _ input: Input) async throws -> Output
-    func get<Output: Decodable & Sendable>(_ method: String) async throws -> Output
+/// One request of the API: name is its method's, the path after API.pathPrefix.
+public enum APIRequest: Hashable, Sendable {
+    case get(name: String)
+    case post(name: String, body: Data)
+
+    public var verb: APIVerb {
+        switch self {
+        case .get: .get
+        case .post: .post
+        }
+    }
+
+    /// Relative to the server's base URL.
+    public var path: String {
+        switch self {
+        case .get(let name), .post(let name, _): API.pathPrefix + name
+        }
+    }
+
+    /// The JSON a POST carries; a GET carries none.
+    public var body: Data? {
+        switch self {
+        case .get: nil
+        case .post(_, let body): body
+        }
+    }
 }
 
+public enum APIVerb: String, Sendable {
+    case get = "GET"
+    case post = "POST"
+}
+
+/// What the server answered, whatever its status.
+public struct APIResponse: Hashable, Sendable {
+    public var status: Int
+    public var body: Data
+
+    public init(status: Int, body: Data) {
+        self.status = status
+        self.body = body
+    }
+}
+
+/// Sends one request to the server, its verb, path and body, and returns the answer, whatever the
+/// status; send throws when no answer came.
+public protocol APITransport: Sendable {
+    associatedtype Failure: Error
+
+    func send(_ request: APIRequest) async throws(Failure) -> APIResponse
+}
+
+/// Everything a method's client function throws.
+public enum APICallError<Failure: Error>: Error {
+    /// The input is one JSON cannot hold (a Double that is no number); nothing was sent.
+    case unwritableInput(method: String, why: String)
+    /// No answer came: what send threw.
+    case notSent(method: String, failure: Failure)
+    /// The server answered with another status than 200.
+    case refused(method: String, response: APIResponse)
+    /// The body of a 200 is not the method's output as JSON.
+    case unreadableOutput(method: String, response: APIResponse, why: String)
+}
+
+extension APICallError: Equatable where Failure: Equatable {}
+
 extension APITransport {
-    public func putNote(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput {
-        try await post("PutNote", input)
+    public func putNote(_ input: API.PutNoteInput) async throws(APICallError<Failure>) -> API.PutNoteOutput {
+        try await answer(to: .post(name: "PutNote", body: try body(input, of: "PutNote")), of: "PutNote")
     }
 
-    public func listShelves() async throws -> API.ListShelvesOutput {
-        try await get("ListShelves")
+    public func listShelves() async throws(APICallError<Failure>) -> API.ListShelvesOutput {
+        try await answer(to: .get(name: "ListShelves"), of: "ListShelves")
     }
 
-    public func putDraft(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput {
-        try await post("PutDraft", input)
+    public func putDraft(_ input: API.PutNoteInput) async throws(APICallError<Failure>) -> API.PutNoteOutput {
+        try await answer(to: .post(name: "PutDraft", body: try body(input, of: "PutDraft")), of: "PutDraft")
+    }
+}
+
+private extension APITransport {
+    func answer<Output: Decodable & Sendable>(to request: APIRequest, of method: String) async throws(APICallError<Failure>) -> Output {
+        let response: APIResponse
+        do { response = try await send(request) } catch { throw .notSent(method: method, failure: error) }
+        guard response.status == 200 else { throw .refused(method: method, response: response) }
+        do {
+            return try JSONDecoder().decode(Output.self, from: response.body)
+        } catch {
+            throw .unreadableOutput(method: method, response: response, why: "\(error)")
+        }
+    }
+
+    func body<Input: Encodable>(_ input: Input, of method: String) throws(APICallError<Failure>) -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        do {
+            return try encoder.encode(input)
+        } catch {
+            throw .unwritableInput(method: method, why: "\(error)")
+        }
     }
 }

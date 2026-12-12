@@ -11,29 +11,19 @@ private let schemaFolder = "Tests/OneRPCTests/Fixtures/"
 private let kotlinPackage = "app.api"
 private let serverFile = "integration/swift/Sources/Server/API.server.generated.swift"
 
-func integrationKotlin() -> Config {
+func integration() -> Config {
   Config(
     methods: [
       .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn),
-      .post(
-        name: "ListShelves", input: "ListShelvesInput", output: "ListShelvesOutput",
-        access: .signedOut),
+      .get(name: "ListShelves", output: "ListShelvesOutput"),
       .post(name: "PutDraft", input: "PutNoteInput", output: "PutNoteOutput", access: .signedOut),
     ],
-    otherTypes: ["Extra", "ErrorBody"], pathPrefix: "v1/", schemaFolder: schemaFolder,
+    otherTypes: ["Extra", "ErrorBody", "ListShelvesInput"], pathPrefix: "v1/",
+    schemaFolder: schemaFolder,
     swiftFile: "integration/swift/Sources/App/API.generated.swift",
     kotlin: Kotlin(
       file: "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt", package: kotlinPackage),
-    server: nil)
-}
-
-private func integrationSwift() -> Config {
-  var config = integrationKotlin()
-  config.methods[1] = .get(name: "ListShelves", output: "ListShelvesOutput")
-  config.otherTypes.append("ListShelvesInput")
-  config.kotlin = nil
-  config.server = Server(file: serverFile, apiModule: "App")
-  return config
+    server: Server(file: serverFile, apiModule: "App"))
 }
 
 extension Method {
@@ -61,7 +51,7 @@ private func structures(roots: [String], with probe: String? = nil) throws -> [S
 }
 
 private func fixture() throws -> WireFixture {
-  let config = integrationKotlin()
+  let config = integration()
   return WireFixture(
     structures: try structures(
       roots: config.methods.flatMap(\.typeNames) + config.otherTypes
@@ -126,13 +116,14 @@ private func shape(of type: FieldType, empty: Set<String>) throws -> String {
 
 struct IntegrationTests {
   @Test func theIntegrationProjectsHoldWhatTheModuleWritesNow() throws {
-    let (swift, kotlin) = (integrationSwift(), integrationKotlin())
-    let kotlinFile = try #require(kotlin.kotlin?.file)
+    let config = integration()
+    let kotlinFile = try #require(config.kotlin?.file)
+    let written = try generate(config, root: root)
     let wire = try fixture()
     let files = [
-      swift.swiftFile: try #require(try generate(swift, root: root)[swift.swiftFile]),
-      serverFile: try #require(try generate(swift, root: root)[serverFile]),
-      kotlinFile: try #require(try generate(kotlin, root: root)[kotlinFile]),
+      config.swiftFile: try #require(written[config.swiftFile]),
+      serverFile: try #require(written[serverFile]),
+      kotlinFile: try #require(written[kotlinFile]),
       WireFixture.fixtureFile: try wire.fixture,
       WireFixture.swiftTestFile: try wire.swiftTest(),
       WireFixture.kotlinTestFile: try wire.kotlinTest(package: kotlinPackage),
@@ -242,7 +233,7 @@ struct IntegrationTests {
         "Note", "Note?", "[Note]", "Note??", "[Note]?", "[Note?]", "[[Note]]",
         "Extra", "Extra?", "[Extra]", "Extra??", "[Extra]?", "[Extra?]", "[[Extra]]",
       ])
-    let config = integrationKotlin()
+    let config = integration()
     let fromMethods = try structures(
       roots: config.methods.flatMap(\.typeNames))
     let names = Set(wire.structures.map(\.name))
@@ -259,7 +250,7 @@ struct IntegrationTests {
       wire.structures.flatMap(\.fields).contains { $0.jsonName != $0.name },
       "no integration type gives a field another JSON name")
     #expect(fromMethods.count < names.count, "no integration type is a root outside the methods")
-    let hasGet = integrationSwift().methods.contains {
+    let hasGet = integration().methods.contains {
       if case .get = $0 { true } else { false }
     }
     #expect(hasGet, "no integration method is a get")
@@ -358,16 +349,35 @@ struct IntegrationTests {
     )
     #expect(
       swift.components(separatedBy: "\nstruct ").count - 1 == 1,
-      "APIWireTests.swift has not one suite: integration.sh looks for \"in 1 suite\"")
+      "APIWireTests.swift has not one suite: with APIClientTests.swift's, integration.sh looks for \"in 2 suites\""
+    )
     let classes = kotlin.components(separatedBy: "\nclass ").dropFirst().map {
       String($0.prefix { $0 != " " })
     }
-    #expect(classes.count == 1, "ApiWireTest.kt has not one class: integration.sh reads one report")
-    let report = "TEST-\(kotlinPackage).\(classes.first ?? "").xml"
+    #expect(classes == ["ApiWireTest"], "integration.sh reads the report of the class ApiWireTest")
     #expect(
-      script.contains("\nkotlin_report=\(report)\n"),
-      "Gradle names the Kotlin test's report \(report): integration.sh's kotlin_report is that name"
+      script.contains("\nkotlin_reports=TEST-\(kotlinPackage)\n"),
+      "Gradle names a Kotlin test class's report TEST-\(kotlinPackage).<class>.xml: integration.sh's kotlin_reports is what stands before the class"
     )
+  }
+
+  @Test(arguments: [
+    ("client_tests", "integration/swift/Tests/AppTests/APIClientTests.swift", "\n  @Test"),
+    ("server_tests", "integration/swift/Tests/ServerTests/APIServerTests.swift", "\n  @Test"),
+    (
+      "kotlin_client_tests", "integration/kotlin/src/test/kotlin/app/api/ApiClientTest.kt",
+      "\n  @Test\n"
+    ),
+  ])
+  func integrationShCountsTheTestsOfEachFileWrittenByHand(
+    variable: String, path: String, mark: String
+  ) throws {
+    let script = try String(contentsOf: root.appending(path: "integration.sh"), encoding: .utf8)
+    let file = try String(contentsOf: root.appending(path: path), encoding: .utf8)
+    let tests = file.components(separatedBy: mark).count - 1
+    #expect(
+      script.contains("\n\(variable)=\(tests)\n"),
+      "\(path) has \(tests) tests: integration.sh's \(variable) is that number")
   }
 
   @Test func theFixtureIsWrittenOneValueALineWithItsKeysSorted() {

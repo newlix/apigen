@@ -1,0 +1,87 @@
+package app.api
+
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+/** The generated client functions, each given a transport that answers at once. */
+class ApiClientTest {
+  private val sent = mutableListOf<ApiRequest>()
+
+  /** Answers every request with one answer and keeps what it was sent. */
+  private fun transport(status: Int, body: String) = ApiTransport { request ->
+    sent += request
+    ApiResponse(status, body)
+  }
+
+  /** The result of a call that never waits, which is all a transport of this file's does. */
+  private fun <T> result(call: suspend () -> T): T {
+    var result: Result<T>? = null
+    call.startCoroutine(Continuation(EmptyCoroutineContext) { result = it })
+    return checkNotNull(result) { "the call waited" }.getOrThrow()
+  }
+
+  @Test
+  fun aPostIsSentAsItsInputsJsonToItsMethodsPathAndItsOutputIsRead() {
+    val input = PutNoteInput(note = Note(id = "n1"), shelf = "inbox")
+    val output = result { transport(200, """{"shelf":{"name":"inbox"}}""").putNote(input) }
+    assertEquals(PutNoteOutput(shelf = Shelf(name = "inbox")), output)
+    assertEquals(1, sent.size)
+    assertEquals(ApiVerb.POST, sent[0].verb)
+    assertEquals("v1/PutNote", sent[0].path)
+    val body = checkNotNull(sent[0].body) { "the post was sent with no body" }
+    assertEquals(input, ApiJson.decodeFromString(PutNoteInput.serializer(), body))
+  }
+
+  @Test
+  fun aGetIsSentToItsMethodsPathWithNoBody() {
+    val output = result { transport(200, """{"url_path":"shelves"}""").listShelves() }
+    assertEquals("shelves", output.urlPath)
+    assertEquals(listOf(ApiRequest(ApiVerb.GET, "v1/ListShelves", null)), sent)
+  }
+
+  @Test
+  fun anAnswerOfAnotherStatusThan200IsThrownWithItsStatusAndBody() {
+    for (status in listOf(404, 204)) {
+      val thrown =
+          assertThrows(ApiRefused::class.java) {
+            result { transport(status, """{"code":"gone"}""").listShelves() }
+          }
+      assertEquals("ListShelves", thrown.method)
+      assertEquals(ApiResponse(status, """{"code":"gone"}"""), thrown.response)
+    }
+  }
+
+  @Test
+  fun a200WithATextWhereATimeGoesIsThrownAsUnreadableWithTheAnswer() {
+    val answer = """{"shelf":{"top":{"due":"tomorrow"}}}"""
+    val thrown =
+        assertThrows(ApiUnreadableOutput::class.java) {
+          result { transport(200, answer).putNote(PutNoteInput()) }
+        }
+    assertEquals(ApiResponse(200, answer), thrown.response)
+  }
+
+  @Test
+  fun a200WhoseBodyIsNotTheOutputIsThrownAsUnreadableWithTheAnswer() {
+    val thrown =
+        assertThrows(ApiUnreadableOutput::class.java) {
+          result { transport(200, "a proxy's page").listShelves() }
+        }
+    assertEquals("ListShelves", thrown.method)
+    assertEquals(ApiResponse(200, "a proxy's page"), thrown.response)
+  }
+
+  @Test
+  fun whatSendThrowsIsThrownAsItIs() {
+    val offline = IllegalStateException("offline")
+    val thrown =
+        assertThrows(IllegalStateException::class.java) {
+          result { ApiTransport { throw offline }.listShelves() }
+        }
+    assertEquals(offline, thrown)
+  }
+}

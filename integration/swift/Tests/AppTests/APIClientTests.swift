@@ -1,0 +1,109 @@
+import App
+import Foundation
+import Testing
+
+private struct Offline: Error, Equatable {}
+
+private actor Sent {
+  var requests: [APIRequest] = []
+
+  func add(_ request: APIRequest) {
+    requests.append(request)
+  }
+}
+
+/// Answers every request with one answer and keeps what it was sent.
+private struct Transport: APITransport {
+  let answer: Result<APIResponse, Offline>
+  let sent = Sent()
+
+  init(status: Int, body: String) {
+    answer = .success(APIResponse(status: status, body: Data(body.utf8)))
+  }
+
+  init(throwing error: Offline) {
+    answer = .failure(error)
+  }
+
+  func send(_ request: APIRequest) async throws(Offline) -> APIResponse {
+    await sent.add(request)
+    return try answer.get()
+  }
+}
+
+struct APIClientTests {
+  @Test func aPostIsSentAsItsInputsJSONToItsMethodsPathAndItsOutputIsRead() async throws {
+    let transport = Transport(status: 200, body: #"{"shelf":{"name":"inbox"}}"#)
+    let input = API.PutNoteInput(note: API.Note(id: "n1"), shelf: "inbox")
+    let output = try await transport.putNote(input)
+    #expect(output == API.PutNoteOutput(shelf: API.Shelf(name: "inbox")))
+    let sent = await transport.sent.requests
+    let request = try #require(sent.first)
+    #expect(sent.count == 1)
+    #expect(request.verb.rawValue == "POST")
+    #expect(request.path == "v1/PutNote")
+    let body = try #require(request.body)
+    #expect(try JSONDecoder().decode(API.PutNoteInput.self, from: body) == input)
+    #expect(String(decoding: body, as: UTF8.self).hasPrefix(#"{"note":{"body":"","edits":[],"#))
+  }
+
+  @Test func aGetIsSentToItsMethodsPathWithNoBody() async throws {
+    let transport = Transport(status: 200, body: #"{"url_path":"shelves"}"#)
+    let output = try await transport.listShelves()
+    #expect(output.urlPath == "shelves")
+    let sent = await transport.sent.requests
+    #expect(sent == [.get(name: "ListShelves")])
+    #expect(sent.map(\.verb.rawValue) == ["GET"])
+    #expect(sent.map(\.path) == ["v1/ListShelves"])
+    #expect(sent.map(\.body) == [nil])
+  }
+
+  @Test(arguments: [404, 204])
+  func anAnswerOfAnotherStatusThan200IsThrownWithItsStatusAndBody(status: Int) async {
+    let transport = Transport(status: status, body: #"{"code":"gone"}"#)
+    let answered = APIResponse(status: status, body: Data(#"{"code":"gone"}"#.utf8))
+    await #expect(
+      throws: APICallError<Offline>.refused(method: "ListShelves", response: answered)
+    ) {
+      try await transport.listShelves()
+    }
+  }
+
+  @Test func a200WhoseBodyIsNotTheOutputIsThrownAsUnreadableWithTheAnswer() async {
+    let transport = Transport(status: 200, body: "a proxy's page")
+    let answered = APIResponse(status: 200, body: Data("a proxy's page".utf8))
+    do {
+      let output = try await transport.listShelves()
+      Issue.record("listShelves read \(output) from a body that is no JSON")
+    } catch .unreadableOutput(let method, let response, let why) {
+      #expect(method == "ListShelves")
+      #expect(response == answered)
+      #expect(!why.isEmpty)
+    } catch {
+      Issue.record("listShelves threw \(error), not unreadableOutput")
+    }
+  }
+
+  @Test func whatSendThrowsIsThrownAsNotSent() async {
+    let transport = Transport(throwing: Offline())
+    await #expect(throws: APICallError<Offline>.notSent(method: "ListShelves", failure: Offline()))
+    {
+      try await transport.listShelves()
+    }
+  }
+
+  @Test func anInputJSONCannotHoldIsThrownAndNothingIsSent() async {
+    let transport = Transport(status: 200, body: "{}")
+    let endless = API.PutNoteInput(note: API.Note(due: Date(timeIntervalSince1970: .infinity)))
+    do {
+      let output = try await transport.putNote(endless)
+      Issue.record("putNote sent a time that is no number and read \(output)")
+    } catch .unwritableInput(let method, let why) {
+      #expect(method == "PutNote")
+      #expect(!why.isEmpty)
+    } catch {
+      Issue.record("putNote threw \(error), not unwritableInput")
+    }
+    #expect(await transport.sent.requests == [])
+  }
+}

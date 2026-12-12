@@ -42,6 +42,19 @@ private func response(to request: APIRequest, identity: String? = "ann") async t
   }
 }
 
+/// The generated client with no HTTP between: each request goes to apiResponse as the server would give it.
+private struct Loopback: APITransport {
+  typealias Failure = Never
+
+  func send(_ request: APIRequest) async -> APIResponse {
+    do {
+      return APIResponse(status: 200, body: try await response(to: request))
+    } catch {
+      return APIResponse(status: 500, body: Data())
+    }
+  }
+}
+
 private final class Session {
   var asked = 0
 }
@@ -63,6 +76,18 @@ private actor Router {
 private let note = Data(#"{"note":{"id":"n1"}}"#.utf8)
 
 struct APIServerTests {
+  @Test func eachClientFunctionIsAnsweredByItsHandler() async throws {
+    let client = Loopback()
+    let input = API.PutNoteInput(note: API.Note(id: "n1"))
+    #expect(try await client.putNote(input).shelf.name == "ann's n1")
+    #expect(try await client.putDraft(input).shelf.name == "draft of n1")
+    #expect(try await client.listShelves().urlPath == "shelves")
+    let answered = APIResponse(status: 500, body: Data())
+    await #expect(throws: APICallError<Never>.refused(method: "PutNote", response: answered)) {
+      try await client.putNote(API.PutNoteInput(note: API.Note(id: "n1"), shelf: "full"))
+    }
+  }
+
   @Test func aSignedInMethodIsAnsweredByItsHandlerWithWhoCalls() async throws {
     let body = try await response(to: .post(name: "PutNote", body: note))
     #expect(try JSONDecoder().decode(API.PutNoteOutput.self, from: body).shelf.name == "ann's n1")

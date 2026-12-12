@@ -9,8 +9,10 @@ mac=$1
 failed=0
 
 wire_tests=4
-server_tests=10
-kotlin_report=TEST-app.api.ApiWireTest.xml
+client_tests=6
+kotlin_client_tests=6
+server_tests=11
+kotlin_reports=TEST-app.api
 server_tests_file=Tests/ServerTests/APIServerTests.swift
 
 work=$(mktemp -d)
@@ -37,14 +39,14 @@ why() { grep -E '✘|↳|error:' "$1" | head -60; }
 copy() { tar -C "$root" --exclude .build --exclude .gradle --exclude .kotlin --exclude build -cf - "integration/$1" integration/wire.json; }
 
 swift_result() {
-  local wire server
+  local app server
   # Swift Testing's last line of each test target; XCTest's "Executed 0 tests" alone would exit 0 too
-  if wire=$(grep -E "Test run with $wire_tests tests in 1 suite passed" "$2") &&
+  if app=$(grep -E "Test run with $((wire_tests + client_tests)) tests in 2 suites passed" "$2") &&
     server=$(grep -E "Test run with $server_tests tests in 1 suite passed" "$2"); then
-    result "$1" passed "${wire#*✔ }; ${server#*✔ }"
+    result "$1" passed "${app#*✔ }; ${server#*✔ }"
   else
     why "$2"
-    result "$1" failed "the $wire_tests wire tests and the $server_tests server tests did not all run and pass"
+    result "$1" failed "the $wire_tests wire tests, the $client_tests client tests and the $server_tests server tests did not all run and pass"
   fi
 }
 
@@ -98,13 +100,14 @@ elif ! { mkdir "$work/kotlin" && copy kotlin | tar -C "$work/kotlin" -xf -; }; t
 else
   (cd "$work/kotlin/integration/kotlin" && ./gradlew test --console=plain) >"$work/kotlin.out" 2>&1
   reports=$work/kotlin/integration/kotlin/build/test-results/test
-  if grep -q "tests=\"$wire_tests\" skipped=\"0\" failures=\"0\" errors=\"0\"" "$reports/$kotlin_report" 2>/dev/null; then
-    result kotlin passed "$wire_tests tests ran, 0 failed"
+  if grep -q "tests=\"$wire_tests\" skipped=\"0\" failures=\"0\" errors=\"0\"" "$reports/$kotlin_reports.ApiWireTest.xml" 2>/dev/null &&
+    grep -q "tests=\"$kotlin_client_tests\" skipped=\"0\" failures=\"0\" errors=\"0\"" "$reports/$kotlin_reports.ApiClientTest.xml" 2>/dev/null; then
+    result kotlin passed "$wire_tests wire tests and $kotlin_client_tests client tests ran, 0 failed"
   else
     grep -E 'FAILED|AssertionError|e: ' "$work/kotlin.out" | head -20
     # what each failing test wanted and got is in the report alone
     grep -ho '<failure message="[^"]*"' "$reports"/*.xml 2>/dev/null | head -20
-    result kotlin failed "the $wire_tests wire tests did not all run and pass"
+    result kotlin failed "the $wire_tests wire tests and the $kotlin_client_tests client tests did not all run and pass"
   fi
 fi
 exit $failed

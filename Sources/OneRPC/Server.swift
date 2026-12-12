@@ -87,17 +87,6 @@ func serverText(methods: [Method], apiModule: String, schemaFolder: String) -> S
     signedOut.isEmpty || signedIn.isEmpty ? "" : " where SignedOut.Failure == SignedIn.Failure"
   let hasPost = methods.contains { if case .post = $0 { true } else { false } }
   out += """
-    /// What the server read of one HTTP request: name is the path after API.pathPrefix.
-    public enum APIRequest: Sendable {
-        case get(name: String)
-        case post(name: String, body: Data)
-    }
-
-    public enum APIVerb: String, Sendable {
-        case get = "GET"
-        case post = "POST"
-    }
-
     /// Everything apiResponse throws.
     public enum APIResponseError<Failure: Error>: Error {
         /// The API has no method of this name: a 404.

@@ -100,7 +100,7 @@ import Testing
 
 - `methods`: the calls an app makes, each `.post(name:input:output:access:)` or `.get(name:output:)`. `access` is
   `.signedOut` for a method called before sign-in and `.signedIn` for one of a signed-in caller. A get is sent as a
-  GET with no body, is called signed out, as a cache in front of the server can answer it, and has no Kotlin client.
+  GET with no body and is called signed out, as a cache in front of the server can answer it.
   A method the apps never call is left out.
 - `otherTypes`: the types the apps read besides the methods' inputs and outputs (an error response's body).
 - `pathPrefix`: what every method's path starts with, relative to the server's base URL: `""` or folders each ending
@@ -115,8 +115,36 @@ import Testing
   `swiftFile`'s, a target the apps do not compile. `server: nil` writes
   none.
 
-The generated client functions call `APITransport.post` (and `get`), which the app implements; in Kotlin,
-`ApiTransport.post`, which writes and reads with `ApiJson`. Who needs a token is that transport's business.
+## Client
+
+Each method is a function on `APITransport` (in Kotlin, `ApiTransport`), which the app implements with `send` alone:
+it sends the request's verb, path and body and returns the status and body the server answered, whatever the status.
+The function writes its input and reads its output itself, so the wire format is no coder of the app's. Who needs a
+token is `send`'s business.
+
+```swift
+struct HTTP: APITransport {
+  let server: URL
+
+  func send(_ request: APIRequest) async throws -> APIResponse {
+    var sent = URLRequest(url: server.appending(path: request.path))
+    sent.httpMethod = request.verb.rawValue
+    sent.httpBody = request.body
+    let (body, answer) = try await URLSession.shared.data(for: sent)
+    guard let answer = answer as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+    return APIResponse(status: answer.statusCode, body: body)
+  }
+}
+
+let output = try await HTTP(server: server).putNote(API.PutNoteInput(note: note, shelf: "inbox"))
+```
+
+`send` reads the request's `verb`, `path` and `body`; its cases, `.get(name:)` and `.post(name:body:)`, are what a
+server gives `apiResponse`. A function throws `APICallError<Failure>`, `Failure` being what `send` throws, each case
+with the method's name: `.notSent` when no answer came, `.refused` for an answer of another status than 200,
+`.unreadableOutput` for a 200 whose body is not the method's output, and `.unwritableInput` for an input JSON cannot
+hold, before anything is sent. In Kotlin a function throws `ApiRefused`, `ApiUnreadableOutput` or
+`ApiUnwritableInput`, each an `ApiCallException`, and what `send` threw as it is.
 
 ## Server
 
@@ -187,21 +215,23 @@ a hair under some whole milliseconds, so dropping what is finer would write the 
 The wire format (JSON names, zero values for missing keys, number precision, times) is tested on this module's own schema,
 `Tests/OneRPCTests/Fixtures/Wire.swift`, whose fields hold every shape `generate` takes; a test fails when it takes a
 shape no such field holds. `integration/` holds what the module writes from it: the two generated API files and the
-server's, a sample of every type in `wire.json`, and each app's wire tests; the server tests beside them are written
-by hand. Each number's sample is one a narrower reader changes (an odd
+server's, a sample of every type in `wire.json`, and each app's wire tests; the client tests and the server tests
+beside them are written by hand. Each number's sample is one a narrower reader changes (an odd
 `Int` or `Int64` above 2^53, a `Double` a third past an integer, a time off the whole second). `swift test` fails
 while a file under `integration/` is stale, and `ONERPC_UPDATE=1 swift test` rewrites them.
 
 `./integration.sh <mac-ssh-host>`, from Linux, runs these and prints each as ran and passed, FAILED or NOT RUN, with
 what a failing test wanted and got:
 - generated: the module's test that `integration/` holds what the module writes now;
-- Swift: `swift test` in `integration/swift`, on Linux and on the Mac given. The four wire tests: every type decodes
+- Swift: `swift test` in `integration/swift`, on Linux and on the Mac given. The wire tests: every type decodes
   its sample and encodes it back digit for digit, reads a missing, null or unknown key as its zero values, is built by
   its memberwise init with no argument and with one (an `Int`) as distinct dictionary keys, and writes a time the app
-  made to the millisecond and refuses a text where a time goes. The ten server tests: `apiResponse` answers each
-  kind of method from its handler, writes the same bytes each time, and throws each case of `APIResponseError`;
+  made to the millisecond and refuses a text where a time goes. The client tests: a function sends its verb, its
+  path and its input's JSON, reads its output, and throws each case of `APICallError`. The server tests:
+  `apiResponse` answers each kind of method from its handler, writes the same bytes each time, throws each case of
+  `APIResponseError`, and answers each client function given it as the transport;
 - unhandled method: on Linux, the server's file with one more method does not compile with the tests' handlers;
-- Kotlin: `./gradlew test` in `integration/kotlin`, the same four wire tests.
+- Kotlin: `./gradlew test` in `integration/kotlin`, the same wire tests and client tests.
 
 It exits non-zero unless each ran and passed.
 

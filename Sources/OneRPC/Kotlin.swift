@@ -45,12 +45,13 @@ let kotlinKeywords: Set<String> = [
 ]
 
 func kotlinText(
-  _ kotlin: KotlinTarget, pathPrefix: String, schemaFolder: String, structures: [Structure]
+  methods: [Method], package: String, pathPrefix: String, schemaFolder: String,
+  structures: [Structure]
 ) -> String {
   let hasTime = structures.contains(where: \.hasTime)
   let emptyStructures = Set(structures.filter(\.fields.isEmpty).map(\.name))
   var out = header(schemaFolder: schemaFolder)
-  out += "\npackage " + kotlin.package + "\n\n"
+  out += "\npackage " + package + "\n\n"
   out += """
     import kotlinx.serialization.KSerializer
     import kotlinx.serialization.SerialName
@@ -113,25 +114,84 @@ func kotlinText(
     /** What every method's path starts with, relative to the server's base URL. */
     const val API_PATH_PREFIX = "\(pathPrefix)"
 
-    /**
-     * Sends one call: POST [API_PATH_PREFIX] + method with the input as JSON, written and read with
-     * [ApiJson]. An error response throws.
-     */
-    interface ApiTransport {
-      suspend fun <I, O> post(
-          method: String,
-          input: I,
-          inputSerializer: KSerializer<I>,
-          outputSerializer: KSerializer<O>,
-      ): O
+    enum class ApiVerb {
+      GET,
+      POST,
     }
 
+    /**
+     * One request of the API: [path] is relative to the server's base URL, and [body] is the JSON a
+     * POST carries, null for a GET.
+     */
+    data class ApiRequest(val verb: ApiVerb, val path: String, val body: String?)
+
+    /** What the server answered, whatever its status. */
+    data class ApiResponse(val status: Int, val body: String)
+
+    /**
+     * Sends one request to the server, its verb, path and body, and returns the answer, whatever the
+     * status; send throws when no answer came.
+     */
+    fun interface ApiTransport {
+      suspend fun send(request: ApiRequest): ApiResponse
+    }
+
+    /** What a method's client function throws, besides what send threw. */
+    sealed class ApiCallException(message: String, cause: Throwable?) : Exception(message, cause)
+
+    /** The input is one JSON cannot hold (a Double that is no number); nothing was sent. */
+    class ApiUnwritableInput(val method: String, cause: IllegalArgumentException) :
+        ApiCallException("$method's input is not written as JSON", cause)
+
+    /** The server answered with another status than 200. */
+    class ApiRefused(val method: String, val response: ApiResponse) :
+        ApiCallException("$method was answered ${response.status}: ${response.body}", null)
+
+    /** The body of a 200 is not the method's output as JSON. */
+    class ApiUnreadableOutput(
+        val method: String,
+        val response: ApiResponse,
+        cause: IllegalArgumentException,
+    ) : ApiCallException("$method's output is not read from ${response.body}", cause)
+
+    private suspend fun <O> ApiTransport.answer(
+        request: ApiRequest,
+        method: String,
+        serializer: KSerializer<O>,
+    ): O {
+      val response = send(request)
+      if (response.status != 200) throw ApiRefused(method, response)
+      try {
+        return ApiJson.decodeFromString(serializer, response.body)
+      } catch (e: IllegalArgumentException) {
+        // a SerializationException is one, and the time serializer refuses a text with one
+        throw ApiUnreadableOutput(method, response, e)
+      }
+    }
+
+    private fun <I> body(input: I, method: String, serializer: KSerializer<I>): String =
+        try {
+          ApiJson.encodeToString(serializer, input)
+        } catch (e: IllegalArgumentException) {
+          throw ApiUnwritableInput(method, e)
+        }
+
     """
-  for post in kotlin.posts {
-    let function = kotlinName(lowercasingFirst(post.name))
-    out += "\nsuspend fun ApiTransport.\(function)(input: \(post.input)): \(post.output) =\n"
-    out +=
-      "    post(\"\(post.name)\", input, \(post.input).serializer(), \(post.output).serializer())\n"
+  for method in methods {
+    let function = kotlinName(lowercasingFirst(method.name))
+    let path = "API_PATH_PREFIX + \"\(method.name)\""
+    switch method {
+    case .get(let name, let output):
+      out += "\nsuspend fun ApiTransport.\(function)(): \(output) =\n"
+      out +=
+        "    answer(ApiRequest(ApiVerb.GET, \(path), null), \"\(name)\", \(output).serializer())\n"
+    case .post(let name, let input, let output, _):
+      out += "\nsuspend fun ApiTransport.\(function)(input: \(input)): \(output) =\n"
+      out += "    answer(\n"
+      out +=
+        "        ApiRequest(ApiVerb.POST, \(path), body(input, \"\(name)\", \(input).serializer())),\n"
+      out += "        \"\(name)\",\n        \(output).serializer(),\n    )\n"
+    }
   }
   return out
 }

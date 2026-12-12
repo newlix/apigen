@@ -65,7 +65,10 @@ let takenNames: Set<String> = [
   "Protocol",
   "Boolean", "Long", "List", "Json", "KSerializer", "SerialName", "Serializable",
   "SerialDescriptor", "PrimitiveSerialDescriptor", "PrimitiveKind", "JsonDecoder", "ApiJson",
-  "ApiTimeSerializer", "ApiTransport", "API_PATH_PREFIX",
+  "ApiTimeSerializer", "ApiTransport", "API_PATH_PREFIX", "APIRequest", "APIVerb", "APIResponse",
+  "APICallError", "ApiRequest", "ApiResponse", "ApiCallException", "ApiRefused",
+  "ApiUnreadableOutput", "ApiUnwritableInput", "ApiVerb", "IllegalArgumentException", "Exception",
+  "Throwable", "GET", "POST",
 ]
 
 struct NamedType {

@@ -25,17 +25,6 @@ public protocol APISignedInHandler: Sendable {
     func putNote(_ input: API.PutNoteInput, as identity: Identity) async throws(Failure) -> API.PutNoteOutput
 }
 
-/// What the server read of one HTTP request: name is the path after API.pathPrefix.
-public enum APIRequest: Sendable {
-    case get(name: String)
-    case post(name: String, body: Data)
-}
-
-public enum APIVerb: String, Sendable {
-    case get = "GET"
-    case post = "POST"
-}
-
 /// Everything apiResponse throws.
 public enum APIResponseError<Failure: Error>: Error {
     /// The API has no method of this name: a 404.

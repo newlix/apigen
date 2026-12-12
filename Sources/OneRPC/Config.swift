@@ -43,8 +43,7 @@ public struct Server: Sendable {
 
 public enum Method: Sendable {
   case post(name: String, input: String, output: String, access: Access)
-  /// A GET, which a cache in front of the server can answer, so it is called signed out; it has no Kotlin client,
-  /// as no Android app has called one.
+  /// A GET, which a cache in front of the server can answer, so it is called signed out.
   case get(name: String, output: String)
 
   var name: String {

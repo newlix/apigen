@@ -36,7 +36,12 @@ private func swiftNames(in text: String) -> (names: Set<String>, unread: [String
       names.insert(imported.path.trimmedDescription)
     } else if let declared = item.as(EnumDeclSyntax.self) {
       names.insert(declared.name.text)
-      addUnqualified(under: declared)
+      // the other enums are not read: no struct of `enum API` is in scope there
+      if declared.name.text == "API" {
+        addUnqualified(under: declared)
+      }
+    } else if let declared = item.as(StructDeclSyntax.self) {
+      names.insert(declared.name.text)
     } else if let declared = item.as(ProtocolDeclSyntax.self) {
       names.insert(declared.name.text)
     } else if let added = item.as(ExtensionDeclSyntax.self) {
@@ -76,7 +81,7 @@ private func kotlinNames(in text: String) -> Set<String> {
 
 struct WireTests {
   @Test func theNamesAStructCannotTakeAreTheGeneratedFilesOwn() throws {
-    let config = integrationKotlin()
+    let config = integration()
     let written = try generate(config, root: root)
     let swift = try #require(written[config.swiftFile])
     let kotlinFile = try #require(config.kotlin).file

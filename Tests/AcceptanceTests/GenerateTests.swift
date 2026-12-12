@@ -66,31 +66,40 @@ private func fields(of name: String, in kotlin: String) -> String {
 }
 
 struct GenerateTests {
-  @Test func aGetMethodHasAClientFunctionWithNoInput() throws {
+  @Test func aGetMethodHasAClientFunctionWithNoInputInSwiftAndInKotlin() throws {
+    var config = withKotlin()
+    let post = try generate(config, root: root)
+    config.methods[1] = .get(name: "ListShelves", output: "ListShelvesOutput")
+    let get = try generate(config, root: root)
+    let (swiftPost, swiftGet) = (
+      try #require(post[config.swiftFile]), try #require(get[config.swiftFile])
+    )
+    let (kotlinPost, kotlinGet) = (try #require(post[kotlinFile]), try #require(get[kotlinFile]))
+    let thrown = "async throws(APICallError<Failure>)"
+    let listByPost =
+      "    public func listShelves(_ input: API.ListShelvesInput) \(thrown) -> API.ListShelvesOutput {\n        try await answer(to: .post(name: \"ListShelves\", body: try body(input, of: \"ListShelves\")), of: \"ListShelves\")\n"
+    let listByGet =
+      "    public func listShelves() \(thrown) -> API.ListShelvesOutput {\n        try await answer(to: .get(name: \"ListShelves\"), of: \"ListShelves\")\n"
+    let put =
+      "    public func putNote(_ input: API.PutNoteInput) \(thrown) -> API.PutNoteOutput {\n        try await answer(to: .post(name: \"PutNote\", body: try body(input, of: \"PutNote\")), of: \"PutNote\")\n"
+    #expect(swiftPost.contains(listByPost))
+    #expect(swiftPost.contains(put))
+    #expect(swiftGet.contains(listByGet))
+    #expect(swiftGet.contains(put))
+    #expect(
+      kotlinPost.contains(
+        "suspend fun ApiTransport.listShelves(input: ListShelvesInput): ListShelvesOutput =\n    answer(\n        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + \"ListShelves\", body(input, \"ListShelves\", ListShelvesInput.serializer())),\n        \"ListShelves\",\n        ListShelvesOutput.serializer(),\n    )\n"
+      ))
+    #expect(
+      kotlinGet.contains(
+        "suspend fun ApiTransport.listShelves(): ListShelvesOutput =\n    answer(ApiRequest(ApiVerb.GET, API_PATH_PREFIX + \"ListShelves\", null), \"ListShelves\", ListShelvesOutput.serializer())\n"
+      ))
+    #expect(!swiftGet.contains(listByPost))
+  }
+
+  @Test func aConfigWithNoKotlinWritesNoKotlinFile() throws {
     var config = withKotlin()
     config.kotlin = nil
-    let post = try #require(try generate(config, root: root)[config.swiftFile])
-    config.methods[1] = .get(name: "ListShelves", output: "ListShelvesOutput")
-    let get = try #require(try generate(config, root: root)[config.swiftFile])
-    let listByPost =
-      "    public func listShelves(_ input: API.ListShelvesInput) async throws -> API.ListShelvesOutput {\n        try await post(\"ListShelves\", input)\n"
-    let listByGet =
-      "    public func listShelves() async throws -> API.ListShelvesOutput {\n        try await get(\"ListShelves\")\n"
-    let put =
-      "    public func putNote(_ input: API.PutNoteInput) async throws -> API.PutNoteOutput {\n        try await post(\"PutNote\", input)\n"
-    let getRequirement =
-      "    func get<Output: Decodable & Sendable>(_ method: String) async throws -> Output\n"
-    let postOnly =
-      "/// Sends one call: POST API.pathPrefix + method with the input as JSON. An error response\n/// throws; the conforming client decides the error type.\npublic protocol APITransport: Sendable {\n"
-    #expect(post.contains(listByPost))
-    #expect(post.contains(put))
-    #expect(post.contains(postOnly))
-    #expect(!post.contains("func get<"))
-    #expect(get.contains(listByGet))
-    #expect(get.contains(put))
-    #expect(get.contains(getRequirement))
-    #expect(!get.contains(listByPost))
-    #expect(!get.contains(postOnly))
     #expect(try generate(config, root: root).keys.sorted() == [config.swiftFile])
   }
 
@@ -624,11 +633,11 @@ struct GenerateTests {
     let kotlinText = try #require(written[kotlinFile])
     #expect(
       swiftText.contains(
-        "    public func \(swift)(_ input: API.Extra) async throws -> API.Extra {\n        try await post(\"\(method)\", input)\n"
+        "    public func \(swift)(_ input: API.Extra) async throws(APICallError<Failure>) -> API.Extra {\n        try await answer(to: .post(name: \"\(method)\","
       ))
     #expect(
       kotlinText.contains(
-        "suspend fun ApiTransport.\(kotlin)(input: Extra): Extra =\n    post(\"\(method)\", input,")
+        "suspend fun ApiTransport.\(kotlin)(input: Extra): Extra =\n    answer(\n")
     )
   }
 
@@ -643,8 +652,6 @@ struct GenerateTests {
     noFile.kotlin?.file = ""
     var noPackage = withKotlin()
     noPackage.kotlin?.package = ""
-    var getWithKotlin = withKotlin()
-    getWithKotlin.methods = [.get(name: "List", output: "Extra")]
     var badName = withKotlin()
     badName.methods[0] = .post(
       name: "put-note", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn)
@@ -655,11 +662,6 @@ struct GenerateTests {
     #expect(
       refusal(of: inSchema)
         == "swift-onerpc: swiftFile \(fixtureFolder)API.generated.swift is inside schemaFolder \(fixtureFolder), where it would be read as schema; write it where the server and the apps compile it"
-    )
-    let schema = ["A.swift": "struct A { var a: String }\nstruct Extra {}\nstruct ErrorBody {}"]
-    #expect(
-      refusal(of: getWithKotlin, schema: schema)
-        == "swift-onerpc: List is a get method, which has no Kotlin client; set kotlin to nil, or make it a post"
     )
     #expect(
       refusal(of: badName)

@@ -48,8 +48,7 @@ struct WritersTests {
 
   @Test func aTimeIsWrittenInKotlinWithTheTimeSerializer() {
     let kotlin = kotlinText(
-      KotlinTarget(file: "Api.generated.kt", package: "app.api", posts: []), pathPrefix: "",
-      schemaFolder: "Schema/",
+      methods: [], package: "app.api", pathPrefix: "", schemaFolder: "Schema/",
       structures: [Structure(name: "A", fields: [field("due", .time), field("n", .value(.int))])])
     let want = """
       data class A(
