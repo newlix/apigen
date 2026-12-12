@@ -1,4 +1,4 @@
-# swift-onerpc
+# OneRPC
 
 Agents write this project entirely, and it is fully optimized for agent vibe coding, debugging, and RSI.
 
@@ -64,10 +64,10 @@ import PackageDescription
 let package = Package(
   name: "server",
   platforms: [.macOS(.v13)],
-  dependencies: [.package(url: "https://github.com/newlix/swift-onerpc.git", branch: "main")],
+  dependencies: [.package(url: "https://github.com/newlix/OneRPC.git", branch: "main")],
   targets: [
     .target(name: "API"),
-    .executableTarget(name: "generate", dependencies: [.product(name: "OneRPC", package: "swift-onerpc")]),
+    .executableTarget(name: "generate", dependencies: [.product(name: "OneRPC", package: "OneRPC")]),
     .testTarget(name: "GenerateTests", dependencies: ["generate"]),
   ]
 )
@@ -207,7 +207,7 @@ of the schema opens with its file and line and names the type, the field and the
 `Config` names its value:
 
 ```
-swift-onerpc: Schema/Notes.swift:5: Note.due has type Date; a time is a field of type Date?, nil for no time
+OneRPC: Schema/Notes.swift:5: Note.due has type Date; a time is a field of type Date?, nil for no time
 ```
 
 A word Swift or Kotlin reserves is written between backticks.

@@ -4,7 +4,7 @@ import PackageDescription
 let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]
 
 let package = Package(
-  name: "swift-onerpc",
+  name: "OneRPC",
   platforms: [.macOS(.v13)],
   products: [
     .library(name: "OneRPC", targets: ["OneRPC"])

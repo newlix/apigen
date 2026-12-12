@@ -1,4 +1,4 @@
-# swift-onerpc
+# OneRPC
 
 ## On macOS
 
