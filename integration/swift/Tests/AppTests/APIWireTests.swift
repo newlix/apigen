@@ -96,9 +96,8 @@ struct APIWireTests {
 
     /// A time the app made, finer than a millisecond, is written as the
     /// nearest millisecond since 1970 and read back as that millisecond, by a coder
-    /// of the app's own (a cache on disk), whatever its date strategy; no time
-    /// writes no key, and a text or a time that is no number is refused, not
-    /// read or written as none.
+    /// of the app's own (a cache on disk), whatever its date strategy; a text
+    /// or a time that is no number is refused, not read or written as none.
     @Test func aTimeIsWrittenAsTheNearestMillisecondAndATextIsRefused() throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -112,10 +111,15 @@ struct APIWireTests {
         #expect(String(decoding: pastTheHalf, as: UTF8.self).contains(#""due":1796976000124"#))
         // a Date holds this one a hair under its millisecond: a writer that drops the fraction writes ...819
         #expect(try roundTripped(API.Note.self, #"{"due":71269749820}"#).contains(#""due":71269749820"#))
-        #expect(try !String(decoding: encoder.encode(API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [])), as: UTF8.self).contains(#""due""#))
         #expect(throws: EncodingError.self) { try encoder.encode(API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [], due: Date(timeIntervalSince1970: .infinity))) }
         for text in [#""tomorrow""#, #""1796976000123""#] {
             #expect(throws: DecodingError.self, "\(text)") { try decoder.decode(API.Note.self, from: Data("{\"due\":\(text)}".utf8)) }
         }
+    }
+
+    /// No time is no key, as Swift writes it; Kotlin writes null, and both read either.
+    @Test func noTimeIsWrittenAsNoKey() throws {
+        let encoder = JSONEncoder()
+        #expect(try !String(decoding: encoder.encode(API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [])), as: UTF8.self).contains(#""due""#))
     }
 }

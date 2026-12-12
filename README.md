@@ -342,7 +342,8 @@ the others and are printed last, with the seconds the Mac measured:
   every type decodes its sample and encodes it back digit for digit, reads a missing, null or unknown key as its zero
   values, is built by its memberwise init (with each argument that is not optional, the optional ones nil; in Kotlin
   with no argument) as a dictionary key apart from one of another `Int`, and writes a time the app made as the nearest
-  millisecond and refuses a text where a time goes. The client tests: a function sends its verb, its path and its
+  millisecond, refuses a text where a time goes and writes no time as no key (in Kotlin, as null).
+  The client tests: a function sends its verb, its path and its
   input's JSON, reads its output, takes no input and returns nothing for a method that has none, and throws each case of
   `APICallError`. The server tests: `apiAnswer` answers each kind of method from its handler, one with no input or no
   output too, writes the same bytes each time, answers each failure and each unanswered request with its status and

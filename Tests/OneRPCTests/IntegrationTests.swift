@@ -325,6 +325,8 @@ struct IntegrationTests {
     let note =
       #"API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [])"#
     let one = note.replacing("words: 0", with: "words: 1")
+    let kotlinNote =
+      #"Note(id = "", body = "", pinned = false, tags = emptyList(), length = 0L, revision = 0L, limit = null, edits = emptyList(), title = null, locked = null, flags = emptyList(), words = 0L, views = null, marks = emptyList(), due = null)"#
     let due = { (seconds: String) in
       note.replacing(")", with: ", due: Date(timeIntervalSince1970: \(seconds)))")
     }
@@ -355,7 +357,10 @@ struct IntegrationTests {
       "assertEquals(11, samples.size)",
       #"File("../../integration/wire.json")"#,
       #"assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))"#,
-      #"assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))"#,
+      #"assertEquals("ErrorBody from $json", ErrorBody(code = "", message = "", retryAfter = 0.0), decoded(ErrorBody.serializer(), json))"#,
+      #"assertEquals("PutDraft.Input from $json", PutDraft.Input(note = \#(kotlinNote), weight = 0.0), decoded(PutDraft.Input.serializer(), json))"#,
+      "val written = ApiJson.encodeToJsonElement(Note.serializer(), \(kotlinNote)).jsonObject",
+      #"assertEquals(JsonNull, written["due"])"#,
       #"val keys = mapOf(Note() to "none", Note(words = 1L) to "one")"#,
       "val made = Note(due = Instant.fromEpochSeconds(1796976000L, 123_400_000))",
       #"assertEquals(JsonPrimitive(1796976000123L), written["due"])"#,

@@ -1082,6 +1082,44 @@ struct GenerateTests {
     )
   }
 
+  @Test func aSwiftFolderInAFolderOfTheSchemaFolderIsRefusedAsInsideIt() {
+    var config = withKotlin()
+    config.swiftFolder = fixtureFolder + "Generated/"
+    #expect(
+      refusal(of: config)
+        == "OneRPC: swiftFolder \"\(fixtureFolder)Generated/\" is inside schemaFolder \"\(fixtureFolder)\", where its file would be read as schema; write a folder the server and the apps compile"
+    )
+  }
+
+  @Test func aServerFolderInsideTheSchemaFolderIsRefused() {
+    var config = withKotlin()
+    config.server = Server(folder: fixtureFolder + "Server/", apiModule: "API")
+    #expect(
+      refusal(of: config)
+        == "OneRPC: server.folder \"\(fixtureFolder)Server/\" is inside schemaFolder \"\(fixtureFolder)\", where its file would be read as schema; write a folder the server alone compiles"
+    )
+  }
+
+  @Test(arguments: ["ios/App/", "./ios/App/", "ios/Server/../App/"])
+  func aServerFolderThatIsTheSwiftFolderIsRefused(folder: String) {
+    var config = withKotlin()
+    config.server = Server(folder: folder, apiModule: "NotesAPI")
+    #expect(
+      refusal(of: config)
+        == "OneRPC: server.folder \"\(folder)\" is swiftFolder, which the apps compile; write the folder of a server's module that imports NotesAPI"
+    )
+  }
+
+  @Test func aSchemaFolderOfDotDotAloneHoldsAFolderThatLeavesRootByAsManyDotDot() {
+    var config = withKotlin()
+    config.schemaFolder = "../"
+    config.swiftFolder = "../API/"
+    #expect(
+      refusal(of: config)
+        == "OneRPC: swiftFolder \"../API/\" is inside schemaFolder \"../\", where its file would be read as schema; write a folder the server and the apps compile"
+    )
+  }
+
   @Test func aServerWritesItsFileBesideTheOthersAndNilWritesNone() throws {
     let schema = [
       "A.swift": "enum PutNote: SignedIn \(heldTypes)\nenum ListShelves: SignedOut \(heldTypes)"
@@ -1322,6 +1360,23 @@ struct GenerateTests {
       let text = try #require(written[file])
       #expect(text.contains(want), "\(file) is\n\(text)")
     }
+  }
+
+  @Test func aSchemaWithTwoErrorBodiesIsRefusedWithWhereTheOtherIs() {
+    let source = "struct Gone: Error { var code: String }\nenum Put: SignedIn \(emptyTypes)"
+    #expect(
+      refusal(of: withKotlin(), schema: ["A.swift": source], errorBody: true)
+        == "OneRPC: \(fixtureFolder)A.swift:1: Gone is written : Error here and another schema struct at \(fixtureFolder)ZZZError.swift:1; the schema has one error body, so take : Error off one"
+    )
+  }
+
+  @Test func aFaultOfTheSchemaAsAWholeIsToldAfterEveryFaultOfAFile() {
+    #expect(
+      refusal(of: withKotlin(), schema: ["A.swift": "struct A {\n  var id: UUID\n}"]) == """
+        OneRPC: \(fixtureFolder)A.swift:2: A.id has type UUID, and no schema struct UUID is declared; \(Self.typeRule)
+        OneRPC: no method is declared under \(fixtureFolder); a method is written enum Name: SignedIn { struct Input { … }; struct Output { … } }, or SignedOut, or Get with an Output alone
+        OneRPC: no error body is declared under \(fixtureFolder); declare the one schema struct written : Error, which a response of another status than 200 holds: struct ErrorBody: Error { var code: String }
+        """)
   }
 
   @Test func aSchemaWithNoErrorBodyIsRefused() {

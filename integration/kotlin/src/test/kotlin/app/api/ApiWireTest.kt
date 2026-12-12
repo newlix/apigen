@@ -6,6 +6,7 @@ import java.io.File
 import kotlin.time.Instant
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -53,37 +54,37 @@ class ApiWireTest {
   @Test
   fun everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() {
     for (json in listOf("{}", "{\"id\":null,\"body\":null,\"pinned\":null,\"tags\":null,\"length\":null,\"revision\":null,\"limit\":null,\"edits\":null,\"title\":null,\"locked\":null,\"flags\":null,\"words\":null,\"views\":null,\"marks\":null,\"due\":null}", unknownKey)) {
-      assertEquals("Note from $json", Note(), decoded(Note.serializer(), json))
+      assertEquals("Note from $json", Note(id = "", body = "", pinned = false, tags = emptyList(), length = 0L, revision = 0L, limit = null, edits = emptyList(), title = null, locked = null, flags = emptyList(), words = 0L, views = null, marks = emptyList(), due = null), decoded(Note.serializer(), json))
     }
     for (json in listOf("{}", "{\"name\":null,\"notes\":null,\"top\":null,\"weight\":null,\"rating\":null,\"heights\":null,\"rows\":null,\"slots\":null,\"labels\":null,\"opened\":null,\"aliases\":null}", unknownKey)) {
-      assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))
+      assertEquals("Shelf from $json", Shelf(name = "", notes = emptyList(), top = null, weight = 0.0, rating = null, heights = emptyList(), rows = emptyList(), slots = emptyList(), labels = null, opened = null, aliases = null), decoded(Shelf.serializer(), json))
     }
     for (json in listOf("{}", "{}", unknownKey)) {
       assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))
     }
     for (json in listOf("{}", "{\"code\":null,\"message\":null,\"retryAfter\":null}", unknownKey)) {
-      assertEquals("ErrorBody from $json", ErrorBody(), decoded(ErrorBody.serializer(), json))
+      assertEquals("ErrorBody from $json", ErrorBody(code = "", message = "", retryAfter = 0.0), decoded(ErrorBody.serializer(), json))
     }
     for (json in listOf("{}", "{\"note\":null,\"shelf\":null}", unknownKey)) {
-      assertEquals("PutNote.Input from $json", PutNote.Input(), decoded(PutNote.Input.serializer(), json))
+      assertEquals("PutNote.Input from $json", PutNote.Input(note = Note(id = "", body = "", pinned = false, tags = emptyList(), length = 0L, revision = 0L, limit = null, edits = emptyList(), title = null, locked = null, flags = emptyList(), words = 0L, views = null, marks = emptyList(), due = null), shelf = ""), decoded(PutNote.Input.serializer(), json))
     }
     for (json in listOf("{}", "{\"shelf\":null}", unknownKey)) {
-      assertEquals("PutNote.Output from $json", PutNote.Output(), decoded(PutNote.Output.serializer(), json))
+      assertEquals("PutNote.Output from $json", PutNote.Output(shelf = Shelf(name = "", notes = emptyList(), top = null, weight = 0.0, rating = null, heights = emptyList(), rows = emptyList(), slots = emptyList(), labels = null, opened = null, aliases = null)), decoded(PutNote.Output.serializer(), json))
     }
     for (json in listOf("{}", "{\"note\":null,\"weight\":null}", unknownKey)) {
-      assertEquals("PutDraft.Input from $json", PutDraft.Input(), decoded(PutDraft.Input.serializer(), json))
+      assertEquals("PutDraft.Input from $json", PutDraft.Input(note = Note(id = "", body = "", pinned = false, tags = emptyList(), length = 0L, revision = 0L, limit = null, edits = emptyList(), title = null, locked = null, flags = emptyList(), words = 0L, views = null, marks = emptyList(), due = null), weight = 0.0), decoded(PutDraft.Input.serializer(), json))
     }
     for (json in listOf("{}", "{\"shelf\":null}", unknownKey)) {
-      assertEquals("PutDraft.Output from $json", PutDraft.Output(), decoded(PutDraft.Output.serializer(), json))
+      assertEquals("PutDraft.Output from $json", PutDraft.Output(shelf = Shelf(name = "", notes = emptyList(), top = null, weight = 0.0, rating = null, heights = emptyList(), rows = emptyList(), slots = emptyList(), labels = null, opened = null, aliases = null)), decoded(PutDraft.Output.serializer(), json))
     }
     for (json in listOf("{}", "{\"shelves\":null,\"url_path\":null,\"marker\":null,\"last_marker\":null,\"markers\":null}", unknownKey)) {
-      assertEquals("ListShelves.Output from $json", ListShelves.Output(), decoded(ListShelves.Output.serializer(), json))
+      assertEquals("ListShelves.Output from $json", ListShelves.Output(shelves = emptyList(), urlPath = "", marker = Extra, lastMarker = null, markers = emptyList()), decoded(ListShelves.Output.serializer(), json))
     }
     for (json in listOf("{}", "{\"id\":null}", unknownKey)) {
-      assertEquals("DropNote.Input from $json", DropNote.Input(), decoded(DropNote.Input.serializer(), json))
+      assertEquals("DropNote.Input from $json", DropNote.Input(id = ""), decoded(DropNote.Input.serializer(), json))
     }
     for (json in listOf("{}", "{\"name\":null}", unknownKey)) {
-      assertEquals("WhoAmI.Output from $json", WhoAmI.Output(), decoded(WhoAmI.Output.serializer(), json))
+      assertEquals("WhoAmI.Output from $json", WhoAmI.Output(name = ""), decoded(WhoAmI.Output.serializer(), json))
     }
   }
 
@@ -115,5 +116,12 @@ class ApiWireTest {
     for (text in listOf("\"tomorrow\"", "\"1796976000123\"", "1796976000123.5")) {
       assertThrows(text, IllegalArgumentException::class.java) { decoded(Note.serializer(), "{\"due\":$text}") }
     }
+  }
+
+  /** No time is null, as Kotlin writes it; Swift writes no key, and both read either. */
+  @Test
+  fun noTimeIsWrittenAsNull() {
+    val written = ApiJson.encodeToJsonElement(Note.serializer(), Note(id = "", body = "", pinned = false, tags = emptyList(), length = 0L, revision = 0L, limit = null, edits = emptyList(), title = null, locked = null, flags = emptyList(), words = 0L, views = null, marks = emptyList(), due = null)).jsonObject
+    assertEquals(JsonNull, written["due"])
   }
 }

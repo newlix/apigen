@@ -144,6 +144,30 @@ struct WireFixture {
     return "API.\(structure.name)(\(arguments.joined(separator: ", ")))"
   }
 
+  /// The Kotlin type built with every field given: each zero value written here, not the constructor's default,
+  /// which is what the generated file says a missing key reads as.
+  func kotlinBuilt(_ structure: Structure) throws -> String {
+    if structure.fields.isEmpty {
+      return structure.name
+    }
+    var arguments: [String] = []
+    for field in structure.fields {
+      let zero =
+        switch field.type {
+        case .value(.string): "\"\""
+        case .value(.bool): "false"
+        case .value(.int), .value(.int64): "0L"
+        case .value(.double): "0.0"
+        case .value(.list): "emptyList()"
+        case .value(.optional), .time: "null"
+        case .value(.structure(let name)): try kotlinBuilt(try self.structure(named: name))
+        }
+      let name = kotlinKeywords.contains(field.name) ? "`\(field.name)`" : field.name
+      arguments.append("\(name) = \(zero)")
+    }
+    return "\(structure.name)(\(arguments.joined(separator: ", ")))"
+  }
+
   static func swiftRawString(_ text: String) -> String {
     var hashes = "#"
     while text.contains("\"" + hashes) {
@@ -245,9 +269,8 @@ struct WireFixture {
 
           /// A time the app made, finer than a millisecond, is written as the
           /// nearest millisecond since 1970 and read back as that millisecond, by a coder
-          /// of the app's own (a cache on disk), whatever its date strategy; no time
-          /// writes no key, and a text or a time that is no number is refused, not
-          /// read or written as none.
+          /// of the app's own (a cache on disk), whatever its date strategy; a text
+          /// or a time that is no number is refused, not read or written as none.
           @Test func aTimeIsWrittenAsTheNearestMillisecondAndATextIsRefused() throws {
               let encoder = JSONEncoder()
               encoder.dateEncodingStrategy = .iso8601
@@ -261,11 +284,16 @@ struct WireFixture {
               #expect(String(decoding: pastTheHalf, as: UTF8.self).contains(#""\#(key)":\#(made)124"#))
               // a Date holds this one a hair under its millisecond: a writer that drops the fraction writes ...819
               #expect(try roundTripped(API.\#(type).self, #"{"\#(key)":\#(under)}"#).contains(#""\#(key)":\#(under)"#))
-              #expect(try !String(decoding: encoder.encode(\#(try swiftBuilt(timed))), as: UTF8.self).contains(#""\#(key)""#))
               #expect(throws: EncodingError.self) { try encoder.encode(\#(try at(".infinity"))) }
               for text in [#""tomorrow""#, #""\#(made)123""#] {
                   #expect(throws: DecodingError.self, "\(text)") { try decoder.decode(API.\#(type).self, from: Data("{\"\#(key)\":\(text)}".utf8)) }
               }
+          }
+
+          /// No time is no key, as Swift writes it; Kotlin writes null, and both read either.
+          @Test func noTimeIsWrittenAsNoKey() throws {
+              let encoder = JSONEncoder()
+              #expect(try !String(decoding: encoder.encode(\#(try swiftBuilt(timed))), as: UTF8.self).contains(#""\#(key)""#))
           }
       }
 
@@ -274,7 +302,6 @@ struct WireFixture {
   }
 
   func kotlinTest(package: String) throws -> String {
-    let empty = Set(structures.filter(\.fields.isEmpty).map(\.name))
     var out = Self.header
     out += #"""
 
@@ -284,6 +311,7 @@ struct WireFixture {
       import kotlin.time.Instant
       import kotlinx.serialization.KSerializer
       import kotlinx.serialization.json.JsonElement
+      import kotlinx.serialization.json.JsonNull
       import kotlinx.serialization.json.JsonObject
       import kotlinx.serialization.json.JsonPrimitive
       import kotlinx.serialization.json.jsonObject
@@ -330,7 +358,7 @@ struct WireFixture {
       """
     for structure in structures {
       let name = structure.name
-      let initial = kotlinDefault(.value(.structure(name)), emptyStructures: empty)
+      let initial = try kotlinBuilt(structure)
       out +=
         "    for (json in listOf(\"{}\", \(Self.quoted(nullObject(structure))), unknownKey)) {\n"
       out +=
@@ -373,6 +401,13 @@ struct WireFixture {
           for (text in listOf("\"tomorrow\"", "\"\#(made)123\"", "\#(made)123.5")) {
             assertThrows(text, IllegalArgumentException::class.java) { decoded(\#(type).serializer(), "{\"\#(key)\":$text}") }
           }
+        }
+
+        /** No time is null, as Kotlin writes it; Swift writes no key, and both read either. */
+        @Test
+        fun noTimeIsWrittenAsNull() {
+          val written = ApiJson.encodeToJsonElement(\#(type).serializer(), \#(try kotlinBuilt(timed))).jsonObject
+          assertEquals(JsonNull, written["\#(key)"])
         }
       }
 
