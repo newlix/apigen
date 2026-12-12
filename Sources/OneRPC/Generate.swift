@@ -3,8 +3,6 @@ import Foundation
 /// The schema's reader and the writers take this and never a Config, so a refused Config reads no schema and
 /// writes nothing.
 struct CheckedConfig {
-  let methods: [Method]
-  let otherTypes: [String]
   let pathPrefix: String
   let schemaFolder: String
   let swiftFile: String
@@ -13,11 +11,8 @@ struct CheckedConfig {
 
   /// fileprivate: checked(_:) alone makes one.
   fileprivate init(
-    methods: [Method], otherTypes: [String], pathPrefix: String, schemaFolder: String,
-    swiftFile: String, kotlin: Kotlin?, server: Server?
+    pathPrefix: String, schemaFolder: String, swiftFile: String, kotlin: Kotlin?, server: Server?
   ) {
-    self.methods = methods
-    self.otherTypes = otherTypes
     self.pathPrefix = pathPrefix
     self.schemaFolder = schemaFolder
     self.swiftFile = swiftFile
@@ -27,35 +22,22 @@ struct CheckedConfig {
 }
 
 func generated(_ config: CheckedConfig, sources: [String: String]) throws(Refusal)
-  -> [String:
-  String]
+  -> [String: String]
 {
-  var named: [NamedType] = []
-  for method in config.methods {
-    switch method {
-    case .post(let name, let input, let output, _):
-      named.append(NamedType(name: input, namedBy: "the method \(name)'s input"))
-      named.append(NamedType(name: output, namedBy: "the method \(name)'s output"))
-    case .get(let name, let output):
-      named.append(NamedType(name: output, namedBy: "the method \(name)'s output"))
-    }
-  }
-  named += config.otherTypes.map { NamedType(name: $0, namedBy: "a name in otherTypes") }
   let files = sources.sorted { $0.key < $1.key }.map { (file: $0.key, text: $0.value) }
-  let found = try structures(named: named, sources: files, schemaFolder: config.schemaFolder)
+  let found = try schema(sources: files, schemaFolder: config.schemaFolder)
   var written = [
     config.swiftFile: swiftText(
-      methods: config.methods, pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder,
-      structures: found)
+      found, pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder)
   ]
   if let kotlin = config.kotlin {
     written[kotlin.file] = kotlinText(
-      methods: config.methods, package: kotlin.package, pathPrefix: config.pathPrefix,
-      schemaFolder: config.schemaFolder, structures: found)
+      found, package: kotlin.package, pathPrefix: config.pathPrefix,
+      schemaFolder: config.schemaFolder)
   }
   if let server = config.server {
     written[server.file] = serverText(
-      methods: config.methods, apiModule: server.apiModule, schemaFolder: config.schemaFolder)
+      methods: found.methods, apiModule: server.apiModule, schemaFolder: config.schemaFolder)
   }
   return written
 }
@@ -104,11 +86,6 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
         "server.file \(server.file) is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports \(server.apiModule)"
       )
     }
-    if config.methods.isEmpty {
-      throw Refusal(
-        "server is set and methods is empty; the server's file holds a handler for each method, so set server to nil"
-      )
-    }
   }
   for (name, file, _) in swiftFiles where !file.hasSuffix(".swift") {
     throw Refusal("\(name) \(file) does not end in .swift")
@@ -155,24 +132,9 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
       "pathPrefix \"\(prefix)\" is written \"\(written)\": relative to the server's base URL, each folder ending in a slash"
     )
   }
-  var functions: [String: String] = [:]
-  for method in config.methods {
-    if !isIdentifier(method.name) {
-      throw Refusal(
-        "the method name \"\(method.name)\" is not a letter then letters, digits and _, as a path and a function name are"
-      )
-    }
-    if let other = functions.updateValue(method.name, forKey: lowercasingFirst(method.name)) {
-      throw Refusal(
-        "the methods \(other) and \(method.name) have one client function, \(lowercasingFirst(method.name))"
-      )
-    }
-  }
   return CheckedConfig(
-    methods: config.methods, otherTypes: config.otherTypes, pathPrefix: config.pathPrefix,
-    schemaFolder: config.schemaFolder, swiftFile: config.swiftFile,
-    kotlin: config.kotlin,
-    server: config.server)
+    pathPrefix: config.pathPrefix, schemaFolder: config.schemaFolder, swiftFile: config.swiftFile,
+    kotlin: config.kotlin, server: config.server)
 }
 
 private let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"

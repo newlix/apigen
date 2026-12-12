@@ -11,23 +11,27 @@ private enum Failure: Error, Equatable {
 private typealias Failed = APIResponseError<Failure>
 
 private struct SignedOut: APISignedOutHandler {
-  func listShelves() async throws(Failure) -> API.ListShelvesOutput {
-    API.ListShelvesOutput(urlPath: "shelves")
+  func listShelves() async throws(Failure) -> API.ListShelves.Output {
+    API.ListShelves.Output(urlPath: "shelves")
   }
 
-  func putDraft(_ input: API.PutNoteInput) async throws(Failure) -> API.PutNoteOutput {
-    API.PutNoteOutput(shelf: API.Shelf(name: "draft of " + input.note.id))
+  func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
+    API.PutDraft.Output(shelf: API.Shelf(name: "draft of " + input.note.id))
+  }
+
+  func ping(_ input: API.Ping.Input) async throws(Failure) -> API.Ping.Output {
+    API.Ping.Output()
   }
 }
 
 private struct SignedIn: APISignedInHandler {
-  func putNote(_ input: API.PutNoteInput, as identity: String) async throws(Failure)
-    -> API.PutNoteOutput
+  func putNote(_ input: API.PutNote.Input, as identity: String) async throws(Failure)
+    -> API.PutNote.Output
   {
     if input.shelf == "full" {
       throw .shelfIsFull
     }
-    return API.PutNoteOutput(
+    return API.PutNote.Output(
       shelf: API.Shelf(name: identity + "'s " + input.note.id))
   }
 }
@@ -78,19 +82,21 @@ private let note = Data(#"{"note":{"id":"n1"}}"#.utf8)
 struct APIServerTests {
   @Test func eachClientFunctionIsAnsweredByItsHandler() async throws {
     let client = Loopback()
-    let input = API.PutNoteInput(note: API.Note(id: "n1"))
+    let input = API.PutNote.Input(note: API.Note(id: "n1"))
     #expect(try await client.putNote(input).shelf.name == "ann's n1")
-    #expect(try await client.putDraft(input).shelf.name == "draft of n1")
+    let draft = API.PutDraft.Input(note: API.Note(id: "n1"))
+    #expect(try await client.putDraft(draft).shelf.name == "draft of n1")
+    #expect(try await client.ping(API.Ping.Input()) == API.Ping.Output())
     #expect(try await client.listShelves().urlPath == "shelves")
     let answered = APIResponse(status: 500, body: Data())
     await #expect(throws: APICallError<Never>.refused(method: "PutNote", response: answered)) {
-      try await client.putNote(API.PutNoteInput(note: API.Note(id: "n1"), shelf: "full"))
+      try await client.putNote(API.PutNote.Input(note: API.Note(id: "n1"), shelf: "full"))
     }
   }
 
   @Test func aSignedInMethodIsAnsweredByItsHandlerWithWhoCalls() async throws {
     let body = try await response(to: .post(name: "PutNote", body: note))
-    #expect(try JSONDecoder().decode(API.PutNoteOutput.self, from: body).shelf.name == "ann's n1")
+    #expect(try JSONDecoder().decode(API.PutNote.Output.self, from: body).shelf.name == "ann's n1")
   }
 
   @Test func aSignedInMethodThrowsWhatIdentityThrowsBeforeItsInputIsRead() async {
@@ -102,9 +108,9 @@ struct APIServerTests {
   @Test func aSignedOutMethodIsAnsweredWithNoIdentity() async throws {
     let post = try await response(to: .post(name: "PutDraft", body: note), identity: nil)
     #expect(
-      try JSONDecoder().decode(API.PutNoteOutput.self, from: post).shelf.name == "draft of n1")
+      try JSONDecoder().decode(API.PutDraft.Output.self, from: post).shelf.name == "draft of n1")
     let get = try await response(to: .get(name: "ListShelves"), identity: nil)
-    #expect(try JSONDecoder().decode(API.ListShelvesOutput.self, from: get).urlPath == "shelves")
+    #expect(try JSONDecoder().decode(API.ListShelves.Output.self, from: get).urlPath == "shelves")
   }
 
   @Test func aBodyThatIsNotTheInputIsUnreadableInputAndReachesNoHandler() async {
@@ -158,7 +164,7 @@ struct APIServerTests {
 
   @Test func anActorCallsItWithAnIdentityThatReadsTheActorsOwnState() async throws {
     let (body, asked) = try await Router().response(to: .post(name: "PutNote", body: note))
-    #expect(try JSONDecoder().decode(API.PutNoteOutput.self, from: body).shelf.name == "ann's n1")
+    #expect(try JSONDecoder().decode(API.PutNote.Output.self, from: body).shelf.name == "ann's n1")
     #expect(asked == 1)
   }
 
@@ -188,11 +194,15 @@ struct APIServerTests {
 }
 
 private struct NoNumber: APISignedOutHandler {
-  func listShelves() async throws(Failure) -> API.ListShelvesOutput {
-    API.ListShelvesOutput(shelves: [API.Shelf(weight: .nan)])
+  func listShelves() async throws(Failure) -> API.ListShelves.Output {
+    API.ListShelves.Output(shelves: [API.Shelf(weight: .nan)])
   }
 
-  func putDraft(_ input: API.PutNoteInput) async throws(Failure) -> API.PutNoteOutput {
-    API.PutNoteOutput()
+  func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
+    API.PutDraft.Output()
+  }
+
+  func ping(_ input: API.Ping.Input) async throws(Failure) -> API.Ping.Output {
+    API.Ping.Output()
   }
 }

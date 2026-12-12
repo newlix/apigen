@@ -26,14 +26,14 @@ class ApiClientTest {
 
   @Test
   fun aPostIsSentAsItsInputsJsonToItsMethodsPathAndItsOutputIsRead() {
-    val input = PutNoteInput(note = Note(id = "n1"), shelf = "inbox")
+    val input = PutNote.Input(note = Note(id = "n1"), shelf = "inbox")
     val output = result { transport(200, """{"shelf":{"name":"inbox"}}""").putNote(input) }
-    assertEquals(PutNoteOutput(shelf = Shelf(name = "inbox")), output)
+    assertEquals(PutNote.Output(shelf = Shelf(name = "inbox")), output)
     assertEquals(1, sent.size)
     assertEquals(ApiVerb.POST, sent[0].verb)
     assertEquals("v1/PutNote", sent[0].path)
     val body = checkNotNull(sent[0].body) { "the post was sent with no body" }
-    assertEquals(input, ApiJson.decodeFromString(PutNoteInput.serializer(), body))
+    assertEquals(input, ApiJson.decodeFromString(PutNote.Input.serializer(), body))
   }
 
   @Test
@@ -60,7 +60,7 @@ class ApiClientTest {
     val answer = """{"shelf":{"top":{"due":"tomorrow"}}}"""
     val thrown =
         assertThrows(ApiUnreadableOutput::class.java) {
-          result { transport(200, answer).putNote(PutNoteInput()) }
+          result { transport(200, answer).putNote(PutNote.Input()) }
         }
     assertEquals(ApiResponse(200, answer), thrown.response)
   }
@@ -73,6 +73,17 @@ class ApiClientTest {
         }
     assertEquals("ListShelves", thrown.method)
     assertEquals(ApiResponse(200, "a proxy's page"), thrown.response)
+  }
+
+  @Test
+  fun anInputJsonCannotHoldIsThrownAndNothingIsSent() {
+    val heavy = PutDraft.Input(weight = Double.NaN)
+    val thrown =
+        assertThrows(ApiUnwritableInput::class.java) {
+          result { transport(200, "{}").putDraft(heavy) }
+        }
+    assertEquals("PutDraft", thrown.method)
+    assertEquals(emptyList<ApiRequest>(), sent)
   }
 
   @Test

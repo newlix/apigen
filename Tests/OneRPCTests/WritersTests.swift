@@ -2,6 +2,17 @@ import Testing
 
 @testable import OneRPC
 
+private func post(_ name: String, _ access: Access) -> Method {
+  Method(
+    name: name,
+    call: .post(input: Structure(name: name + ".Input", fields: []), access: access),
+    output: Structure(name: name + ".Output", fields: []))
+}
+
+private func get(_ name: String) -> Method {
+  Method(name: name, call: .get, output: Structure(name: name + ".Output", fields: []))
+}
+
 private func field(_ name: String, _ type: FieldType) -> Field {
   Field(name: name, isEscaped: false, jsonName: name, type: type)
 }
@@ -17,8 +28,8 @@ struct WritersTests {
         field("rows", .value(.optional(.list(.structure("B"))))),
       ])
     let swift = swiftText(
-      methods: [], pathPrefix: "", schemaFolder: "Schema/",
-      structures: [Structure(name: "B", fields: []), holder])
+      Schema(shared: [Structure(name: "B", fields: []), holder], methods: []),
+      pathPrefix: "", schemaFolder: "Schema/")
     let want = """
               try self.init(
                   kids: c.decodeIfPresent([API.B].self, forKey: .kids) ?? [],
@@ -33,8 +44,8 @@ struct WritersTests {
 
   @Test func aStructWithNoFieldsIsWrittenInSwiftWithAnInitAloneAndNoExtension() {
     let swift = swiftText(
-      methods: [], pathPrefix: "", schemaFolder: "Schema/",
-      structures: [Structure(name: "E", fields: [])])
+      Schema(shared: [Structure(name: "E", fields: [])], methods: []), pathPrefix: "",
+      schemaFolder: "Schema/")
     let want = """
           public struct E: Codable, Hashable, Sendable {
               public init() {}
@@ -47,9 +58,10 @@ struct WritersTests {
   }
 
   @Test func aTimeIsWrittenInKotlinWithTheTimeSerializer() {
+    let timed = Structure(name: "A", fields: [field("due", .time), field("n", .value(.int))])
     let kotlin = kotlinText(
-      methods: [], package: "app.api", pathPrefix: "", schemaFolder: "Schema/",
-      structures: [Structure(name: "A", fields: [field("due", .time), field("n", .value(.int))])])
+      Schema(shared: [timed], methods: []), package: "app.api", pathPrefix: "",
+      schemaFolder: "Schema/")
     let want = """
       data class A(
           @SerialName("due") @Serializable(with = ApiTimeSerializer::class) val due: kotlin.time.Instant? = null,
@@ -63,9 +75,9 @@ struct WritersTests {
   @Test func aSignedInMethodIsARequirementThatTakesWhoCallsAndASignedOutOneTakesItsInputAlone() {
     let server = serverText(
       methods: [
-        .post(name: "PutNote", input: "In", output: "Out", access: .signedIn),
-        .post(name: "SignIn", input: "Code", output: "Token", access: .signedOut),
-        .get(name: "ListShelves", output: "Shelves"),
+        post("PutNote", .signedIn),
+        post("SignIn", .signedOut),
+        get("ListShelves"),
       ], apiModule: "NotesAPI", schemaFolder: "Schema/")
     let wants = [
       "import NotesAPI\n",
@@ -74,15 +86,15 @@ struct WritersTests {
           /// What a method throws, the one type the server answers an error from.
           associatedtype Failure: Error
 
-          func signIn(_ input: API.Code) async throws(Failure) -> API.Token
-          func listShelves() async throws(Failure) -> API.Shelves
+          func signIn(_ input: API.SignIn.Input) async throws(Failure) -> API.SignIn.Output
+          func listShelves() async throws(Failure) -> API.ListShelves.Output
       }
 
       """,
       """
           associatedtype Failure: Error
 
-          func putNote(_ input: API.In, as identity: Identity) async throws(Failure) -> API.Out
+          func putNote(_ input: API.PutNote.Input, as identity: Identity) async throws(Failure) -> API.PutNote.Output
       }
 
       """,
@@ -100,7 +112,7 @@ struct WritersTests {
 
   @Test func anAPIWithNoSignedInMethodHasNoSignedInHandlerAndTakesNoIdentity() {
     let server = serverText(
-      methods: [.post(name: "SignIn", input: "Code", output: "Token", access: .signedOut)],
+      methods: [post("SignIn", .signedOut)],
       apiModule: "API", schemaFolder: "Schema/")
     let want = """
       public func apiResponse<SignedOut: APISignedOutHandler>(
@@ -115,7 +127,7 @@ struct WritersTests {
 
   @Test func anAPIWithNoSignedOutMethodHasNoSignedOutHandler() {
     let server = serverText(
-      methods: [.post(name: "PutNote", input: "In", output: "Out", access: .signedIn)],
+      methods: [post("PutNote", .signedIn)],
       apiModule: "API", schemaFolder: "Schema/")
     let want = """
       public func apiResponse<SignedIn: APISignedInHandler>(
@@ -129,7 +141,7 @@ struct WritersTests {
 
   @Test func anAPIOfGetsAloneReadsNoInput() {
     let server = serverText(
-      methods: [.get(name: "ListShelves", output: "Shelves")], apiModule: "API",
+      methods: [get("ListShelves")], apiModule: "API",
       schemaFolder: "Schema/")
     #expect(!server.contains("func input"), "the server's file is\n\(server)")
     #expect(!server.contains("JSONDecoder"), "the server's file is\n\(server)")
@@ -137,10 +149,11 @@ struct WritersTests {
 
   @Test func aMethodNamedAsAWordSwiftReservesIsARequirementBetweenBackticks() {
     let server = serverText(
-      methods: [.post(name: "Default", input: "In", output: "Out", access: .signedIn)],
+      methods: [post("Default", .signedIn)],
       apiModule: "API", schemaFolder: "Schema/")
     for want in [
-      "    func `default`(_ input: API.In, as identity: Identity)", "signedIn.`default`(",
+      "    func `default`(_ input: API.Default.Input, as identity: Identity)",
+      "signedIn.`default`(",
     ] {
       #expect(server.contains(want), "the server's file is\n\(server)")
     }

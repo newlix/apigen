@@ -44,10 +44,11 @@ let kotlinKeywords: Set<String> = [
   "while",
 ]
 
-func kotlinText(
-  methods: [Method], package: String, pathPrefix: String, schemaFolder: String,
-  structures: [Structure]
-) -> String {
+func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFolder: String)
+  -> String
+{
+  let structures = schema.structures
+  let methods = schema.methods
   let hasTime = structures.contains(where: \.hasTime)
   let emptyStructures = Set(structures.filter(\.fields.isEmpty).map(\.name))
   var out = header(schemaFolder: schemaFolder)
@@ -94,21 +95,19 @@ func kotlinText(
   if hasTime {
     out += kotlinTimeSerializer
   }
-  for structure in structures {
-    if structure.fields.isEmpty {
-      out += "@Serializable data object \(structure.name)\n\n"
-      continue
+  for structure in schema.shared {
+    out += declaration(of: structure, named: structure.name, indent: "", empty: emptyStructures)
+    out += "\n"
+  }
+  for method in methods {
+    out += "object \(method.name) {\n"
+    switch method.call {
+    case .get: break
+    case .post(let input, _):
+      out += declaration(of: input, named: "Input", indent: "  ", empty: emptyStructures) + "\n"
     }
-    out += "@Serializable\ndata class \(structure.name)(\n"
-    for field in structure.fields {
-      let serializer = field.type == .time ? "@Serializable(with = ApiTimeSerializer::class) " : ""
-      let type = kotlinType(field.type)
-      let initial = kotlinDefault(field.type, emptyStructures: emptyStructures)
-      let name = kotlinName(field.name)
-      out +=
-        "    @SerialName(\"\(field.jsonName)\") \(serializer)val \(name): \(type) = \(initial),\n"
-    }
-    out += ")\n\n"
+    out += declaration(of: method.output, named: "Output", indent: "  ", empty: emptyStructures)
+    out += "}\n\n"
   }
   out += """
     /** What every method's path starts with, relative to the server's base URL. */
@@ -180,20 +179,40 @@ func kotlinText(
   for method in methods {
     let function = kotlinName(lowercasingFirst(method.name))
     let path = "API_PATH_PREFIX + \"\(method.name)\""
-    switch method {
-    case .get(let name, let output):
+    let name = method.name
+    let output = method.output.name
+    switch method.call {
+    case .get:
       out += "\nsuspend fun ApiTransport.\(function)(): \(output) =\n"
       out +=
         "    answer(ApiRequest(ApiVerb.GET, \(path), null), \"\(name)\", \(output).serializer())\n"
-    case .post(let name, let input, let output, _):
-      out += "\nsuspend fun ApiTransport.\(function)(input: \(input)): \(output) =\n"
+    case .post(let input, _):
+      out += "\nsuspend fun ApiTransport.\(function)(input: \(input.name)): \(output) =\n"
       out += "    answer(\n"
       out +=
-        "        ApiRequest(ApiVerb.POST, \(path), body(input, \"\(name)\", \(input).serializer())),\n"
+        "        ApiRequest(ApiVerb.POST, \(path), body(input, \"\(name)\", \(input.name).serializer())),\n"
       out += "        \"\(name)\",\n        \(output).serializer(),\n    )\n"
     }
   }
   return out
+}
+
+private func declaration(
+  of structure: Structure, named name: String, indent: String, empty: Set<String>
+) -> String {
+  if structure.fields.isEmpty {
+    return "\(indent)@Serializable data object \(name)\n"
+  }
+  var out = "\(indent)@Serializable\n\(indent)data class \(name)(\n"
+  for field in structure.fields {
+    let serializer = field.type == .time ? "@Serializable(with = ApiTimeSerializer::class) " : ""
+    let type = kotlinType(field.type)
+    let initial = kotlinDefault(field.type, emptyStructures: empty)
+    let name = kotlinName(field.name)
+    out +=
+      "\(indent)    @SerialName(\"\(field.jsonName)\") \(serializer)val \(name): \(type) = \(initial),\n"
+  }
+  return out + "\(indent))\n"
 }
 
 /// It reads the JSON element, not decodeLong, which takes a text of digits too.

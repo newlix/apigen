@@ -14,6 +14,7 @@ struct DeclarationsTests {
   @Test func anExtensionOfANestedTypeIsNamedByTheTypesOwnName() throws {
     let found = try declarations(in: "\nextension Scope.Note {}", file: "A.swift").extensions
     #expect(found.map(\.name) == ["Note"])
+    #expect(found.map(\.written) == ["Scope.Note"])
     #expect(found.map(\.line) == [2])
   }
 

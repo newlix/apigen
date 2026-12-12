@@ -11,8 +11,9 @@ public protocol APISignedOutHandler: Sendable {
     /// What a method throws, the one type the server answers an error from.
     associatedtype Failure: Error
 
-    func listShelves() async throws(Failure) -> API.ListShelvesOutput
-    func putDraft(_ input: API.PutNoteInput) async throws(Failure) -> API.PutNoteOutput
+    func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output
+    func listShelves() async throws(Failure) -> API.ListShelves.Output
+    func ping(_ input: API.Ping.Input) async throws(Failure) -> API.Ping.Output
 }
 
 /// The methods of a signed-in caller, each given who calls.
@@ -22,7 +23,7 @@ public protocol APISignedInHandler: Sendable {
     /// What a method throws, the one type the server answers an error from.
     associatedtype Failure: Error
 
-    func putNote(_ input: API.PutNoteInput, as identity: Identity) async throws(Failure) -> API.PutNoteOutput
+    func putNote(_ input: API.PutNote.Input, as identity: Identity) async throws(Failure) -> API.PutNote.Output
 }
 
 /// Everything apiResponse throws.
@@ -51,25 +52,32 @@ public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHan
     case .post(name: "PutNote", let body):
         let caller: SignedIn.Identity
         do { caller = try await identity() } catch { throw .handler(error) }
-        let input: API.PutNoteInput = try Failed.input(body, of: "PutNote")
-        let output: API.PutNoteOutput
+        let input: API.PutNote.Input = try Failed.input(body, of: "PutNote")
+        let output: API.PutNote.Output
         do { output = try await signedIn.putNote(input, as: caller) } catch { throw .handler(error) }
         return try Failed.output(output, of: "PutNote")
-    case .get(name: "ListShelves"):
-        let output: API.ListShelvesOutput
-        do { output = try await signedOut.listShelves() } catch { throw .handler(error) }
-        return try Failed.output(output, of: "ListShelves")
     case .post(name: "PutDraft", let body):
-        let input: API.PutNoteInput = try Failed.input(body, of: "PutDraft")
-        let output: API.PutNoteOutput
+        let input: API.PutDraft.Input = try Failed.input(body, of: "PutDraft")
+        let output: API.PutDraft.Output
         do { output = try await signedOut.putDraft(input) } catch { throw .handler(error) }
         return try Failed.output(output, of: "PutDraft")
+    case .get(name: "ListShelves"):
+        let output: API.ListShelves.Output
+        do { output = try await signedOut.listShelves() } catch { throw .handler(error) }
+        return try Failed.output(output, of: "ListShelves")
+    case .post(name: "Ping", let body):
+        let input: API.Ping.Input = try Failed.input(body, of: "Ping")
+        let output: API.Ping.Output
+        do { output = try await signedOut.ping(input) } catch { throw .handler(error) }
+        return try Failed.output(output, of: "Ping")
     case .get(name: "PutNote"):
         throw .wrongVerb(method: "PutNote", allowed: .post)
-    case .post(name: "ListShelves", _):
-        throw .wrongVerb(method: "ListShelves", allowed: .get)
     case .get(name: "PutDraft"):
         throw .wrongVerb(method: "PutDraft", allowed: .post)
+    case .post(name: "ListShelves", _):
+        throw .wrongVerb(method: "ListShelves", allowed: .get)
+    case .get(name: "Ping"):
+        throw .wrongVerb(method: "Ping", allowed: .post)
     case .get(let name), .post(let name, _):
         throw .noSuchMethod(name: name)
     }

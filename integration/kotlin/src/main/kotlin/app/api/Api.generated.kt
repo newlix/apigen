@@ -66,12 +66,6 @@ data class Note(
 )
 
 @Serializable
-data class PutNoteInput(
-    @SerialName("note") val note: Note = Note(),
-    @SerialName("shelf") val shelf: String = "",
-)
-
-@Serializable
 data class Shelf(
     @SerialName("name") val name: String = "",
     @SerialName("notes") val notes: List<Note> = emptyList(),
@@ -86,21 +80,7 @@ data class Shelf(
     @SerialName("subtitle") val subtitle: String? = null,
 )
 
-@Serializable
-data class PutNoteOutput(
-    @SerialName("shelf") val shelf: Shelf = Shelf(),
-)
-
 @Serializable data object Extra
-
-@Serializable
-data class ListShelvesOutput(
-    @SerialName("shelves") val shelves: List<Shelf> = emptyList(),
-    @SerialName("url_path") val urlPath: String = "",
-    @SerialName("marker") val marker: Extra = Extra,
-    @SerialName("last_marker") val lastMarker: Extra? = null,
-    @SerialName("markers") val markers: List<Extra> = emptyList(),
-)
 
 @Serializable
 data class ErrorBody(
@@ -108,7 +88,48 @@ data class ErrorBody(
     @SerialName("message") val message: String = "",
 )
 
-@Serializable data object ListShelvesInput
+object PutNote {
+  @Serializable
+  data class Input(
+      @SerialName("note") val note: Note = Note(),
+      @SerialName("shelf") val shelf: String = "",
+  )
+
+  @Serializable
+  data class Output(
+      @SerialName("shelf") val shelf: Shelf = Shelf(),
+  )
+}
+
+object PutDraft {
+  @Serializable
+  data class Input(
+      @SerialName("note") val note: Note = Note(),
+      @SerialName("weight") val weight: Double = 0.0,
+  )
+
+  @Serializable
+  data class Output(
+      @SerialName("shelf") val shelf: Shelf = Shelf(),
+  )
+}
+
+object ListShelves {
+  @Serializable
+  data class Output(
+      @SerialName("shelves") val shelves: List<Shelf> = emptyList(),
+      @SerialName("url_path") val urlPath: String = "",
+      @SerialName("marker") val marker: Extra = Extra,
+      @SerialName("last_marker") val lastMarker: Extra? = null,
+      @SerialName("markers") val markers: List<Extra> = emptyList(),
+  )
+}
+
+object Ping {
+  @Serializable data object Input
+
+  @Serializable data object Output
+}
 
 /** What every method's path starts with, relative to the server's base URL. */
 const val API_PATH_PREFIX = "v1/"
@@ -175,19 +196,26 @@ private fun <I> body(input: I, method: String, serializer: KSerializer<I>): Stri
       throw ApiUnwritableInput(method, e)
     }
 
-suspend fun ApiTransport.putNote(input: PutNoteInput): PutNoteOutput =
+suspend fun ApiTransport.putNote(input: PutNote.Input): PutNote.Output =
     answer(
-        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "PutNote", body(input, "PutNote", PutNoteInput.serializer())),
+        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "PutNote", body(input, "PutNote", PutNote.Input.serializer())),
         "PutNote",
-        PutNoteOutput.serializer(),
+        PutNote.Output.serializer(),
     )
 
-suspend fun ApiTransport.listShelves(): ListShelvesOutput =
-    answer(ApiRequest(ApiVerb.GET, API_PATH_PREFIX + "ListShelves", null), "ListShelves", ListShelvesOutput.serializer())
-
-suspend fun ApiTransport.putDraft(input: PutNoteInput): PutNoteOutput =
+suspend fun ApiTransport.putDraft(input: PutDraft.Input): PutDraft.Output =
     answer(
-        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "PutDraft", body(input, "PutDraft", PutNoteInput.serializer())),
+        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "PutDraft", body(input, "PutDraft", PutDraft.Input.serializer())),
         "PutDraft",
-        PutNoteOutput.serializer(),
+        PutDraft.Output.serializer(),
+    )
+
+suspend fun ApiTransport.listShelves(): ListShelves.Output =
+    answer(ApiRequest(ApiVerb.GET, API_PATH_PREFIX + "ListShelves", null), "ListShelves", ListShelves.Output.serializer())
+
+suspend fun ApiTransport.ping(input: Ping.Input): Ping.Output =
+    answer(
+        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "Ping", body(input, "Ping", Ping.Input.serializer())),
+        "Ping",
+        Ping.Output.serializer(),
     )

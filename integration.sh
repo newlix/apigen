@@ -10,7 +10,7 @@ failed=0
 
 wire_tests=4
 client_tests=6
-kotlin_client_tests=6
+kotlin_client_tests=7
 server_tests=11
 kotlin_reports=TEST-app.api
 server_tests_file=Tests/ServerTests/APIServerTests.swift

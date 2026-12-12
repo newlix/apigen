@@ -4,8 +4,6 @@ import Testing
 
 private func config() -> Config {
   Config(
-    methods: [.post(name: "PutNote", input: "Note", output: "Note", access: .signedIn)],
-    otherTypes: [],
     pathPrefix: "v1/", schemaFolder: "Schema/", swiftFile: "Sources/API/API.generated.swift",
     kotlin: Kotlin(file: "android/Api.generated.kt", package: "app.api"), server: nil)
 }
@@ -25,22 +23,8 @@ struct ConfigTests {
 
   @Test func aNameIsALetterThenLettersDigitsAndUnderscores() throws {
     var config = config()
-    config.methods = [.post(name: "Put_Note2", input: "Note", output: "Note", access: .signedIn)]
     config.kotlin?.package = "app.my_api2"
     _ = try checked(config)
-  }
-
-  @Test(arguments: ["1Put", "_Put"])
-  func aMethodNameThatBeginsWithNoLetterIsRefused(name: String) {
-    var config = config()
-    config.methods = [.post(name: name, input: "Note", output: "Note", access: .signedIn)]
-    #expect(
-      throws: Refusal(
-        "the method name \"\(name)\" is not a letter then letters, digits and _, as a path and a function name are"
-      )
-    ) {
-      _ = try checked(config)
-    }
   }
 
   @Test func aPathPrefixFolderMayHoldAHyphenAndADot() throws {
@@ -101,14 +85,6 @@ struct ConfigTests {
     _ = try checked(config)
   }
 
-  @Test func anAPIWithNoTypesHasItsKotlinFileToo() throws {
-    var config = config()
-    config.methods = []
-    let written = try generated(try checked(config), sources: [:])
-    #expect(
-      written.keys.sorted() == ["Sources/API/API.generated.swift", "android/Api.generated.kt"])
-  }
-
   @Test(arguments: [
     (
       Server(file: "", apiModule: "API"),
@@ -143,19 +119,6 @@ struct ConfigTests {
     var config = config()
     config.server = server
     #expect(throws: Refusal(String(refusal.dropFirst("swift-onerpc: ".count)))) {
-      try checked(config)
-    }
-  }
-
-  @Test func aServerOfAnAPIWithNoMethodIsRefused() {
-    var config = config()
-    config.server = Server(file: "Sources/Server/API.server.generated.swift", apiModule: "API")
-    config.methods = []
-    #expect(
-      throws: Refusal(
-        "server is set and methods is empty; the server's file holds a handler for each method, so set server to nil"
-      )
-    ) {
       try checked(config)
     }
   }

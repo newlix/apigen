@@ -6,8 +6,24 @@ struct StructDeclaration {
   let name: String
   let file: String
   let line: Int
+  /// Inside another declaration: a struct, a namespace enum, a method's Input.
+  var isNested = false
+  var inherited: [String] = []
   var properties: [Property] = []
   var codingKeys: [KeyCase]?
+  var problems: [Problem] = []
+}
+
+/// An enum that inherits something at a file's top level, or a marker anywhere, or holds a struct Input or Output.
+struct MethodDeclaration {
+  let name: String
+  let file: String
+  let line: Int
+  var isNested = false
+  var inherited: [String] = []
+  /// Named "<method>.Input" and "<method>.Output".
+  var input: StructDeclaration?
+  var output: StructDeclaration?
   var problems: [Problem] = []
 }
 
@@ -73,11 +89,15 @@ indirect enum WrittenType: Equatable {
 
 struct Declarations {
   var structs: [StructDeclaration] = []
+  var methods: [MethodDeclaration] = []
   var extensions: [Extension] = []
 }
 
 struct Extension {
+  /// The last name of the type it extends, which is how a struct outside the methods is found.
   let name: String
+  /// The whole type as written: Scope.Note.
+  let written: String
   let file: String
   let line: Int
 }
@@ -105,8 +125,14 @@ private final class Collector: SyntaxVisitor {
   }
 
   override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind {
-    var declared = StructDeclaration(
-      name: node.name.text, file: file, line: line(of: node.structKeyword))
+    found.structs.append(declaration(of: node, named: node.name.text))
+    return .visitChildren
+  }
+
+  private func declaration(of node: StructDeclSyntax, named name: String) -> StructDeclaration {
+    var declared = StructDeclaration(name: name, file: file, line: line(of: node.structKeyword))
+    declared.isNested = !isAtTopLevel(node)
+    declared.inherited = inherited(node.inheritanceClause)
     if node.genericParameterClause != nil {
       declared.problems.append(
         Problem(
@@ -117,14 +143,76 @@ private final class Collector: SyntaxVisitor {
     for member in node.memberBlock.members {
       read(member.decl, into: &declared)
     }
-    found.structs.append(declared)
-    return .visitChildren
+    return declared
+  }
+
+  private func inherited(_ clause: InheritanceClauseSyntax?) -> [String] {
+    clause?.inheritedTypes.map(\.type.trimmedDescription) ?? []
+  }
+
+  private func isAtTopLevel(_ node: some SyntaxProtocol) -> Bool {
+    node.parent?.parent?.parent?.is(SourceFileSyntax.self) == true
+  }
+
+  override func visit(_ node: EnumDeclSyntax) -> SyntaxVisitorContinueKind {
+    let isAtTopLevel = isAtTopLevel(node)
+    let inherited = inherited(node.inheritanceClause)
+    let structs = node.memberBlock.members.compactMap { $0.decl.as(StructDeclSyntax.self) }
+    let holdsItsTypes = structs.contains { ["Input", "Output"].contains($0.name.text) }
+    let isMarked = inherited.contains { Marker(rawValue: $0) != nil }
+    guard isMarked || holdsItsTypes || (isAtTopLevel && !inherited.isEmpty) else {
+      return .visitChildren
+    }
+    let name = node.name.text
+    var declared = MethodDeclaration(name: name, file: file, line: line(of: node.enumKeyword))
+    declared.isNested = !isAtTopLevel
+    declared.inherited = inherited
+    if node.genericParameterClause != nil {
+      declared.problems.append(
+        Problem(line: declared.line, text: "\(name) is generic; \(methodRule)"))
+    }
+    for member in node.memberBlock.members {
+      let line = line(of: member)
+      guard let held = member.decl.as(StructDeclSyntax.self),
+        ["Input", "Output"].contains(held.name.text)
+      else {
+        let outside =
+          member.decl.as(StructDeclSyntax.self).map {
+            "; declare \($0.name.text) outside the method"
+          } ?? ""
+        declared.problems.append(
+          Problem(
+            line: line,
+            text: "\(name) has \(description(of: member.decl)); \(methodRule)\(outside)"))
+        continue
+      }
+      let type = declaration(of: held, named: "\(name).\(held.name.text)")
+      let isInput = held.name.text == "Input"
+      if (isInput ? declared.input : declared.output) != nil {
+        declared.problems.append(
+          Problem(line: line, text: "\(name) declares \(held.name.text) twice"))
+      } else if isInput {
+        declared.input = type
+      } else {
+        declared.output = type
+      }
+      walk(held.memberBlock)
+    }
+    found.methods.append(declared)
+    return .skipChildren
+  }
+
+  private var methodRule: String {
+    "a method is written \(Marker.written(for: "Name")), and holds struct Input and struct Output, nothing else"
   }
 
   override func visit(_ node: ExtensionDeclSyntax) -> SyntaxVisitorContinueKind {
     let name =
       node.extendedType.trimmedDescription.split(separator: ".").last.map(String.init) ?? ""
-    found.extensions.append(Extension(name: name, file: file, line: line(of: node)))
+    found.extensions.append(
+      Extension(
+        name: name, written: node.extendedType.trimmedDescription, file: file, line: line(of: node))
+    )
     return .visitChildren
   }
 
@@ -167,6 +255,10 @@ private final class Collector: SyntaxVisitor {
       "members under #if"
     } else if let function = member.as(FunctionDeclSyntax.self) {
       "the function \(function.name.text)"
+    } else if let held = member.as(StructDeclSyntax.self) {
+      "the struct \(held.name.text)"
+    } else if member.is(EnumCaseDeclSyntax.self) {
+      "a case"
     } else if member.is(InitializerDeclSyntax.self) {
       "an init"
     } else {

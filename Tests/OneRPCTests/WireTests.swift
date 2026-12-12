@@ -86,16 +86,13 @@ struct WireTests {
     let swift = try #require(written[config.swiftFile])
     let kotlinFile = try #require(config.kotlin).file
     let kotlin = try #require(written[kotlinFile])
-    let structures = try structures(
-      named: (config.methods.flatMap(\.typeNames) + config.otherTypes).map {
-        NamedType(name: $0, namedBy: "the integration schema")
-      },
-      sources: try schema(), schemaFolder: config.schemaFolder)
+    let found = try integrationSchema()
+    let structures = found.structures
     let hasTime = structures.contains(where: \.hasTime)
     let hasEmptyStruct = structures.contains(where: \.fields.isEmpty)
     #expect(hasTime, "no struct of the integration schema has a time")
     #expect(hasEmptyStruct, "no struct of the integration schema has no fields")
-    let schemaNames = Set(structures.map(\.name))
+    let schemaNames = Set(structures.map(\.name) + found.methods.map(\.name))
     let (swiftNames, unread) = swiftNames(in: swift)
     #expect(
       unread == [],

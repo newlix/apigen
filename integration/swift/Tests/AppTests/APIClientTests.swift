@@ -34,16 +34,16 @@ private struct Transport: APITransport {
 struct APIClientTests {
   @Test func aPostIsSentAsItsInputsJSONToItsMethodsPathAndItsOutputIsRead() async throws {
     let transport = Transport(status: 200, body: #"{"shelf":{"name":"inbox"}}"#)
-    let input = API.PutNoteInput(note: API.Note(id: "n1"), shelf: "inbox")
+    let input = API.PutNote.Input(note: API.Note(id: "n1"), shelf: "inbox")
     let output = try await transport.putNote(input)
-    #expect(output == API.PutNoteOutput(shelf: API.Shelf(name: "inbox")))
+    #expect(output == API.PutNote.Output(shelf: API.Shelf(name: "inbox")))
     let sent = await transport.sent.requests
     let request = try #require(sent.first)
     #expect(sent.count == 1)
     #expect(request.verb.rawValue == "POST")
     #expect(request.path == "v1/PutNote")
     let body = try #require(request.body)
-    #expect(try JSONDecoder().decode(API.PutNoteInput.self, from: body) == input)
+    #expect(try JSONDecoder().decode(API.PutNote.Input.self, from: body) == input)
     #expect(String(decoding: body, as: UTF8.self).hasPrefix(#"{"note":{"body":"","edits":[],"#))
   }
 
@@ -94,7 +94,7 @@ struct APIClientTests {
 
   @Test func anInputJSONCannotHoldIsThrownAndNothingIsSent() async {
     let transport = Transport(status: 200, body: "{}")
-    let endless = API.PutNoteInput(note: API.Note(due: Date(timeIntervalSince1970: .infinity)))
+    let endless = API.PutNote.Input(note: API.Note(due: Date(timeIntervalSince1970: .infinity)))
     do {
       let output = try await transport.putNote(endless)
       Issue.record("putNote sent a time that is no number and read \(output)")

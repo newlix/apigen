@@ -78,24 +78,6 @@ public enum API {
         }
     }
 
-    public struct PutNoteInput: Codable, Hashable, Sendable {
-        public var note: Note
-        public var shelf: String
-
-        public init(
-            note: Note = .init(),
-            shelf: String = ""
-        ) {
-            self.note = note
-            self.shelf = shelf
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case note = "note"
-            case shelf = "shelf"
-        }
-    }
-
     public struct Shelf: Codable, Hashable, Sendable {
         public var name: String
         public var notes: [Note]
@@ -150,52 +132,8 @@ public enum API {
         }
     }
 
-    public struct PutNoteOutput: Codable, Hashable, Sendable {
-        public var shelf: Shelf
-
-        public init(
-            shelf: Shelf = .init()
-        ) {
-            self.shelf = shelf
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case shelf = "shelf"
-        }
-    }
-
     public struct Extra: Codable, Hashable, Sendable {
         public init() {}
-    }
-
-    public struct ListShelvesOutput: Codable, Hashable, Sendable {
-        public var shelves: [Shelf]
-        public var urlPath: String
-        public var marker: Extra
-        public var lastMarker: Extra?
-        public var markers: [Extra]
-
-        public init(
-            shelves: [Shelf] = [],
-            urlPath: String = "",
-            marker: Extra = .init(),
-            lastMarker: Extra? = nil,
-            markers: [Extra] = []
-        ) {
-            self.shelves = shelves
-            self.urlPath = urlPath
-            self.marker = marker
-            self.lastMarker = lastMarker
-            self.markers = markers
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case shelves = "shelves"
-            case urlPath = "url_path"
-            case marker = "marker"
-            case lastMarker = "last_marker"
-            case markers = "markers"
-        }
     }
 
     public struct ErrorBody: Codable, Hashable, Sendable {
@@ -216,8 +154,114 @@ public enum API {
         }
     }
 
-    public struct ListShelvesInput: Codable, Hashable, Sendable {
-        public init() {}
+    public enum PutNote {
+        public struct Input: Codable, Hashable, Sendable {
+            public var note: Note
+            public var shelf: String
+
+            public init(
+                note: Note = .init(),
+                shelf: String = ""
+            ) {
+                self.note = note
+                self.shelf = shelf
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case note = "note"
+                case shelf = "shelf"
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public var shelf: Shelf
+
+            public init(
+                shelf: Shelf = .init()
+            ) {
+                self.shelf = shelf
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case shelf = "shelf"
+            }
+        }
+    }
+
+    public enum PutDraft {
+        public struct Input: Codable, Hashable, Sendable {
+            public var note: Note
+            public var weight: Double
+
+            public init(
+                note: Note = .init(),
+                weight: Double = 0
+            ) {
+                self.note = note
+                self.weight = weight
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case note = "note"
+                case weight = "weight"
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public var shelf: Shelf
+
+            public init(
+                shelf: Shelf = .init()
+            ) {
+                self.shelf = shelf
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case shelf = "shelf"
+            }
+        }
+    }
+
+    public enum ListShelves {
+        public struct Output: Codable, Hashable, Sendable {
+            public var shelves: [Shelf]
+            public var urlPath: String
+            public var marker: Extra
+            public var lastMarker: Extra?
+            public var markers: [Extra]
+
+            public init(
+                shelves: [Shelf] = [],
+                urlPath: String = "",
+                marker: Extra = .init(),
+                lastMarker: Extra? = nil,
+                markers: [Extra] = []
+            ) {
+                self.shelves = shelves
+                self.urlPath = urlPath
+                self.marker = marker
+                self.lastMarker = lastMarker
+                self.markers = markers
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case shelves = "shelves"
+                case urlPath = "url_path"
+                case marker = "marker"
+                case lastMarker = "last_marker"
+                case markers = "markers"
+            }
+        }
+    }
+
+    public enum Ping {
+        public struct Input: Codable, Hashable, Sendable {
+            public init() {}
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public init() {}
+        }
     }
 
     /// What every method's path starts with, relative to the server's base URL.
@@ -268,17 +312,6 @@ extension API.Note {
     }
 }
 
-extension API.PutNoteInput {
-    /// A missing or null key reads as the field's zero value.
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try self.init(
-            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .init(),
-            shelf: c.decodeIfPresent(String.self, forKey: .shelf) ?? ""
-        )
-    }
-}
-
 extension API.Shelf {
     /// A missing or null key reads as the field's zero value.
     public init(from decoder: Decoder) throws {
@@ -315,7 +348,29 @@ extension API.Shelf {
     }
 }
 
-extension API.PutNoteOutput {
+extension API.ErrorBody {
+    /// A missing or null key reads as the field's zero value.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            code: c.decodeIfPresent(String.self, forKey: .code) ?? "",
+            message: c.decodeIfPresent(String.self, forKey: .message) ?? ""
+        )
+    }
+}
+
+extension API.PutNote.Input {
+    /// A missing or null key reads as the field's zero value.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .init(),
+            shelf: c.decodeIfPresent(String.self, forKey: .shelf) ?? ""
+        )
+    }
+}
+
+extension API.PutNote.Output {
     /// A missing or null key reads as the field's zero value.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -325,7 +380,28 @@ extension API.PutNoteOutput {
     }
 }
 
-extension API.ListShelvesOutput {
+extension API.PutDraft.Input {
+    /// A missing or null key reads as the field's zero value.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .init(),
+            weight: c.decodeIfPresent(Double.self, forKey: .weight) ?? 0
+        )
+    }
+}
+
+extension API.PutDraft.Output {
+    /// A missing or null key reads as the field's zero value.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            shelf: c.decodeIfPresent(API.Shelf.self, forKey: .shelf) ?? .init()
+        )
+    }
+}
+
+extension API.ListShelves.Output {
     /// A missing or null key reads as the field's zero value.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -335,17 +411,6 @@ extension API.ListShelvesOutput {
             marker: c.decodeIfPresent(API.Extra.self, forKey: .marker) ?? .init(),
             lastMarker: c.decodeIfPresent(API.Extra.self, forKey: .lastMarker),
             markers: c.decodeIfPresent([API.Extra].self, forKey: .markers) ?? []
-        )
-    }
-}
-
-extension API.ErrorBody {
-    /// A missing or null key reads as the field's zero value.
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        try self.init(
-            code: c.decodeIfPresent(String.self, forKey: .code) ?? "",
-            message: c.decodeIfPresent(String.self, forKey: .message) ?? ""
         )
     }
 }
@@ -438,16 +503,20 @@ public enum APICallError<Failure: Error>: Error {
 extension APICallError: Equatable where Failure: Equatable {}
 
 extension APITransport {
-    public func putNote(_ input: API.PutNoteInput) async throws(APICallError<Failure>) -> API.PutNoteOutput {
+    public func putNote(_ input: API.PutNote.Input) async throws(APICallError<Failure>) -> API.PutNote.Output {
         try await answer(to: .post(name: "PutNote", body: try body(input, of: "PutNote")), of: "PutNote")
     }
 
-    public func listShelves() async throws(APICallError<Failure>) -> API.ListShelvesOutput {
+    public func putDraft(_ input: API.PutDraft.Input) async throws(APICallError<Failure>) -> API.PutDraft.Output {
+        try await answer(to: .post(name: "PutDraft", body: try body(input, of: "PutDraft")), of: "PutDraft")
+    }
+
+    public func listShelves() async throws(APICallError<Failure>) -> API.ListShelves.Output {
         try await answer(to: .get(name: "ListShelves"), of: "ListShelves")
     }
 
-    public func putDraft(_ input: API.PutNoteInput) async throws(APICallError<Failure>) -> API.PutNoteOutput {
-        try await answer(to: .post(name: "PutDraft", body: try body(input, of: "PutDraft")), of: "PutDraft")
+    public func ping(_ input: API.Ping.Input) async throws(APICallError<Failure>) -> API.Ping.Output {
+        try await answer(to: .post(name: "Ping", body: try body(input, of: "Ping")), of: "Ping")
     }
 }
 

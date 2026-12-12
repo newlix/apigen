@@ -12,16 +12,18 @@ private let kotlinFile = "android/app/src/main/java/app/api/Api.generated.kt"
 
 private func withKotlin() -> Config {
   Config(
-    methods: [
-      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn),
-      .post(
-        name: "ListShelves", input: "ListShelvesInput", output: "ListShelvesOutput",
-        access: .signedIn),
-    ],
-    otherTypes: ["Extra", "ErrorBody"], pathPrefix: "v1/", schemaFolder: fixtureFolder,
+    pathPrefix: "v1/", schemaFolder: fixtureFolder,
     swiftFile: "ios/App/API.generated.swift", kotlin: Kotlin(file: kotlinFile, package: "app.api"),
     server: nil)
 }
+
+/// The file of a method whose Input holds each root in a list: the API reaches the roots and what they hold.
+private func reaching(_ roots: [String]) -> [String: String] {
+  let fields = roots.enumerated().map { "var r\($0): [\($1)]" }.joined(separator: "; ")
+  return ["ZZReach.swift": "enum Reach: SignedOut { struct Input { \(fields) }; struct Output {} }"]
+}
+
+private let emptyTypes = "{ struct Input {}; struct Output {} }"
 
 private func generate(_ config: Config, schema: [String: String]) throws -> [String: String] {
   let folder = FileManager.default.temporaryDirectory.appending(
@@ -48,11 +50,9 @@ private func refusal(of config: Config, schema: [String: String] = [:]) -> Strin
 }
 
 private func kotlin(roots: [String], _ schema: [String: String]) -> String {
-  var config = withKotlin()
-  config.methods = []
-  config.otherTypes = roots
   do {
-    return try generate(config, schema: schema)[kotlinFile] ?? "no Kotlin file"
+    let sources = schema.merging(reaching(roots)) { written, _ in written }
+    return try generate(withKotlin(), schema: sources)[kotlinFile] ?? "no Kotlin file"
   } catch {
     return "\(error)"
   }
@@ -67,32 +67,34 @@ private func fields(of name: String, in kotlin: String) -> String {
 
 struct GenerateTests {
   @Test func aGetMethodHasAClientFunctionWithNoInputInSwiftAndInKotlin() throws {
-    var config = withKotlin()
-    let post = try generate(config, root: root)
-    config.methods[1] = .get(name: "ListShelves", output: "ListShelvesOutput")
-    let get = try generate(config, root: root)
+    let config = withKotlin()
+    let put = "enum PutNote: SignedIn \(emptyTypes)\n"
+    let post = try generate(
+      config, schema: ["A.swift": put + "enum ListShelves: SignedOut \(emptyTypes)"])
+    let get = try generate(
+      config, schema: ["A.swift": put + "enum ListShelves: Get { struct Output {} }"])
     let (swiftPost, swiftGet) = (
       try #require(post[config.swiftFile]), try #require(get[config.swiftFile])
     )
     let (kotlinPost, kotlinGet) = (try #require(post[kotlinFile]), try #require(get[kotlinFile]))
     let thrown = "async throws(APICallError<Failure>)"
     let listByPost =
-      "    public func listShelves(_ input: API.ListShelvesInput) \(thrown) -> API.ListShelvesOutput {\n        try await answer(to: .post(name: \"ListShelves\", body: try body(input, of: \"ListShelves\")), of: \"ListShelves\")\n"
+      "    public func listShelves(_ input: API.ListShelves.Input) \(thrown) -> API.ListShelves.Output {\n        try await answer(to: .post(name: \"ListShelves\", body: try body(input, of: \"ListShelves\")), of: \"ListShelves\")\n"
     let listByGet =
-      "    public func listShelves() \(thrown) -> API.ListShelvesOutput {\n        try await answer(to: .get(name: \"ListShelves\"), of: \"ListShelves\")\n"
-    let put =
-      "    public func putNote(_ input: API.PutNoteInput) \(thrown) -> API.PutNoteOutput {\n        try await answer(to: .post(name: \"PutNote\", body: try body(input, of: \"PutNote\")), of: \"PutNote\")\n"
+      "    public func listShelves() \(thrown) -> API.ListShelves.Output {\n        try await answer(to: .get(name: \"ListShelves\"), of: \"ListShelves\")\n"
+    let putByPost =
+      "    public func putNote(_ input: API.PutNote.Input) \(thrown) -> API.PutNote.Output {\n        try await answer(to: .post(name: \"PutNote\", body: try body(input, of: \"PutNote\")), of: \"PutNote\")\n"
     #expect(swiftPost.contains(listByPost))
-    #expect(swiftPost.contains(put))
+    #expect(swiftPost.contains(putByPost))
     #expect(swiftGet.contains(listByGet))
-    #expect(swiftGet.contains(put))
+    #expect(swiftGet.contains(putByPost))
     #expect(
       kotlinPost.contains(
-        "suspend fun ApiTransport.listShelves(input: ListShelvesInput): ListShelvesOutput =\n    answer(\n        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + \"ListShelves\", body(input, \"ListShelves\", ListShelvesInput.serializer())),\n        \"ListShelves\",\n        ListShelvesOutput.serializer(),\n    )\n"
+        "suspend fun ApiTransport.listShelves(input: ListShelves.Input): ListShelves.Output =\n    answer(\n        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + \"ListShelves\", body(input, \"ListShelves\", ListShelves.Input.serializer())),\n        \"ListShelves\",\n        ListShelves.Output.serializer(),\n    )\n"
       ))
     #expect(
       kotlinGet.contains(
-        "suspend fun ApiTransport.listShelves(): ListShelvesOutput =\n    answer(ApiRequest(ApiVerb.GET, API_PATH_PREFIX + \"ListShelves\", null), \"ListShelves\", ListShelvesOutput.serializer())\n"
+        "suspend fun ApiTransport.listShelves(): ListShelves.Output =\n    answer(ApiRequest(ApiVerb.GET, API_PATH_PREFIX + \"ListShelves\", null), \"ListShelves\", ListShelves.Output.serializer())\n"
       ))
     #expect(!swiftGet.contains(listByPost))
   }
@@ -104,10 +106,8 @@ struct GenerateTests {
   }
 
   @Test func aMissingKeyReadsAsTheZeroValueOfItsType() throws {
-    var config = withKotlin()
-    config.methods = []
-    config.otherTypes = ["A"]
-    let schema = [
+    let config = withKotlin()
+    let schema = reaching(["A"]).merging([
       "A.swift": """
       import Foundation
       struct A {
@@ -117,7 +117,7 @@ struct GenerateTests {
       struct E {}
       struct N { var x: Int }
       """
-    ]
+    ]) { written, _ in written }
     let written = try generate(config, schema: schema)
     let swift = try #require(written[config.swiftFile])
     let kotlin = try #require(written[kotlinFile])
@@ -168,7 +168,10 @@ struct GenerateTests {
   }
 
   @Test func anAPIWithNoTimeHoldsNoneOfTheCodeThatReadsOne() throws {
-    let written = kotlin(roots: ["ErrorBody", "Extra"], ["A.swift": try fixture()])
+    let schema = [
+      "A.swift": "struct ErrorBody { var code: String; var message: String }\nstruct Extra {}"
+    ]
+    let written = kotlin(roots: ["ErrorBody", "Extra"], schema)
     for timeCode in ["ApiTimeSerializer", "Instant", "JsonDecoder", "descriptors"] {
       #expect(!written.contains(timeCode), "\(timeCode)")
     }
@@ -177,10 +180,9 @@ struct GenerateTests {
         == "    @SerialName(\"code\") val code: String = \"\",\n    @SerialName(\"message\") val message: String = \"\",\n"
     )
     #expect(written.contains("@Serializable data object Extra\n"))
-    var config = withKotlin()
-    config.methods = []
-    config.otherTypes = ["ErrorBody", "Extra"]
-    let swift = try #require(try generate(config, root: root)[config.swiftFile])
+    let config = withKotlin()
+    let sources = schema.merging(reaching(["ErrorBody", "Extra"])) { written, _ in written }
+    let swift = try #require(try generate(config, schema: sources)[config.swiftFile])
     for timeCode in ["func time(forKey", "encode(time:", "encode(to encoder", "Date"] {
       #expect(!swift.contains(timeCode), "\(timeCode)")
     }
@@ -207,11 +209,10 @@ struct GenerateTests {
   }
 
   @Test func aFieldsJSONNameIsItsPropertysNameLetterForLetter() throws {
-    var config = withKotlin()
-    config.methods = []
-    config.otherTypes = ["A"]
+    let config = withKotlin()
     let source = "struct A { var createdAt: String; var urlPath: String; var page_size: Int }"
-    let written = try generate(config, schema: ["A.swift": source])
+    let written = try generate(
+      config, schema: reaching(["A"]).merging(["A.swift": source]) { written, _ in written })
     let want = """
           @SerialName("createdAt") val createdAt: String = "",
           @SerialName("urlPath") val urlPath: String = "",
@@ -243,24 +244,65 @@ struct GenerateTests {
     )
   }
 
-  @Test func twoStructsOfOneNameAreRefusedOnlyWhenTheAPIReachesThem() {
-    let sources = [
-      "Wire/A.swift": "struct A { var b: String }\nstruct Helper {}",
-      "Wire/B.swift": "\nfunc f() { struct Helper {} }\nenum Scope { struct A {} }",
-    ]
+  @Test func aStructDeclaredTwiceIsRefusedAndSoIsOneNoMethodReaches() {
     #expect(
-      fields(
-        of: "A",
-        in: kotlin(
-          roots: ["A"],
-          [
-            "Wire/A.swift": "struct A { var b: String }\nstruct Helper {}",
-            "Wire/B.swift": "func f() { struct Helper {} }",
-          ])) == "    @SerialName(\"b\") val b: String = \"\",\n")
-    #expect(
-      kotlin(roots: ["A"], sources)
-        == "swift-onerpc: \(fixtureFolder)Wire/A.swift:1: A is declared here and at \(fixtureFolder)Wire/B.swift:3; the apps name each type once"
+      kotlin(
+        roots: ["A"],
+        [
+          "Wire/A.swift": "struct A { var b: String }",
+          "Wire/B.swift": "\nenum Scope { struct A {} }",
+        ]
+      )
+        == "swift-onerpc: \(fixtureFolder)Wire/A.swift:1: A is declared here and at \(fixtureFolder)Wire/B.swift:2; the apps name each type once"
     )
+    #expect(
+      kotlin(roots: ["A"], ["Wire/A.swift": "struct A { var b: String }\nstruct Helper {}"])
+        == "swift-onerpc: \(fixtureFolder)Wire/A.swift:2: Helper is declared and no method reaches it; hold it in a field of a method's Input or Output, or take it out"
+    )
+    #expect(
+      kotlin(roots: ["A"], ["Wire/A.swift": "struct A {}\n\nfunc f() { struct Local {} }"])
+        == "swift-onerpc: \(fixtureFolder)Wire/A.swift:3: Local is declared and no method reaches it; hold it in a field of a method's Input or Output, or take it out"
+    )
+  }
+
+  @Test func theStructsAreWrittenFirstThenTheMethodsByTheirFilesPathsAndTheirLines() throws {
+    var config = withKotlin()
+    let serverFile = "Sources/Server/API.server.generated.swift"
+    config.server = Server(file: serverFile, apiModule: "API")
+    let written = try generate(
+      config,
+      schema: [
+        "B.swift": "enum Zed: SignedOut \(emptyTypes)\nenum Alpha: SignedIn \(emptyTypes)",
+        "A.swift": "enum Mid_2: Get { struct Output { var notes: [Note] } }\nstruct Note {}",
+      ])
+    let swift = try #require(written[config.swiftFile])
+    let kotlin = try #require(written[kotlinFile])
+    let server = try #require(written[serverFile])
+    let inSwift = [
+      "public struct Note:", "public enum Mid_2 {", "public enum Zed {", "public enum Alpha {",
+    ].map { swift.range(of: $0)?.lowerBound }
+    #expect(inSwift.compactMap(\.self).count == 4, "the Swift file is\n\(swift)")
+    #expect(inSwift.compactMap(\.self) == inSwift.compactMap(\.self).sorted())
+    let inKotlin = ["data object Note", "object Mid_2 {", "object Zed {", "object Alpha {"].map {
+      kotlin.range(of: $0)?.lowerBound
+    }
+    #expect(inKotlin.compactMap(\.self).count == 4, "the Kotlin file is\n\(kotlin)")
+    #expect(inKotlin.compactMap(\.self) == inKotlin.compactMap(\.self).sorted())
+    for want in [
+      "    func mid_2() async throws(Failure) -> API.Mid_2.Output\n    func zed(_ input: API.Zed.Input) async throws(Failure) -> API.Zed.Output\n}",
+      "    func alpha(_ input: API.Alpha.Input, as identity: Identity) async throws(Failure) -> API.Alpha.Output\n}",
+    ] {
+      #expect(server.contains(want), "the server's file is\n\(server)")
+    }
+  }
+
+  @Test func aStructDeclaredInsideAMethodsInputIsWrittenBesideTheMethods() throws {
+    let source =
+      "enum Put: SignedIn { struct Input { struct Body { var n: Int }; var body: Body }; struct Output {} }"
+    let written = try generate(withKotlin(), schema: ["A.swift": source])
+    let kotlin = try #require(written[kotlinFile])
+    #expect(kotlin.contains("\n@Serializable\ndata class Body(\n"), "the Kotlin file is\n\(kotlin)")
+    #expect(kotlin.contains("      @SerialName(\"body\") val body: Body = Body(),\n"))
   }
 
   private static let memberRule =
@@ -482,10 +524,6 @@ struct GenerateTests {
       "swift-onerpc: \(fixtureFolder)Wire/A.swift:4: B.n has type Int32, and no struct Int32 is declared under \(fixtureFolder); \(typeRule)"
     ),
     (
-      "struct B { var a: String }",
-      "swift-onerpc: a name in otherTypes is A, and no struct A is declared under \(fixtureFolder)"
-    ),
-    (
       "struct A { var count: Int { willSet { print(newValue) } } }",
       "swift-onerpc: \(fixtureFolder)Wire/A.swift:1: A.count has an observer, which the generated type would not have; write var count: Type alone"
     ),
@@ -591,12 +629,11 @@ struct GenerateTests {
   }
 
   @Test func aFieldNamedAsASwiftKeywordHasBackticksWhereSwiftNeedsThem() throws {
-    var config = withKotlin()
-    config.methods = []
-    config.otherTypes = ["A"]
+    let config = withKotlin()
     let schema = [
+      "ZZReach.swift": "enum Reach: SignedOut { struct Input { var a: [A] }; struct Output {} }",
       "A.swift":
-        "import Foundation\nstruct A { var `in`: String; var `do`: String?; var `for`: Date?; var c: Int; var await: Bool; var `inout`: Int }"
+        "import Foundation\nstruct A { var `in`: String; var `do`: String?; var `for`: Date?; var c: Int; var await: Bool; var `inout`: Int }",
     ]
     let written = try #require(try generate(config, schema: schema)[config.swiftFile])
     for line in [
@@ -619,29 +656,28 @@ struct GenerateTests {
 
   @Test(arguments: [
     ("Is", "`is`", "`is`"), ("Default", "`default`", "default"), ("Init", "`init`", "init"),
-    ("Self", "`self`", "self"),
-    ("When", "when", "`when`"), ("Any", "any", "any"), ("Get", "get", "get"),
+    ("When", "when", "`when`"), ("Get", "get", "get"),
   ])
   func aMethodNamedAsAReservedWordHasItsFunctionBetweenBackticks(
     method: String, swift: String, kotlin: String
   ) throws {
-    var config = withKotlin()
-    config.methods = [.post(name: method, input: "Extra", output: "Extra", access: .signedIn)]
-    config.otherTypes = []
-    let written = try generate(config, schema: ["A.swift": "struct Extra {}"])
+    let config = withKotlin()
+    let written = try generate(
+      config, schema: ["A.swift": "enum \(method): SignedIn \(emptyTypes)"])
     let swiftText = try #require(written[config.swiftFile])
     let kotlinText = try #require(written[kotlinFile])
     #expect(
       swiftText.contains(
-        "    public func \(swift)(_ input: API.Extra) async throws(APICallError<Failure>) -> API.Extra {\n        try await answer(to: .post(name: \"\(method)\","
+        "    public func \(swift)(_ input: API.\(method).Input) async throws(APICallError<Failure>) -> API.\(method).Output {\n        try await answer(to: .post(name: \"\(method)\","
       ))
     #expect(
       kotlinText.contains(
-        "suspend fun ApiTransport.\(kotlin)(input: Extra): Extra =\n    answer(\n")
+        "suspend fun ApiTransport.\(kotlin)(input: \(method).Input): \(method).Output =\n    answer(\n"
+      )
     )
   }
 
-  @Test func generateRefusesAnIncompleteConfigAndAMethodNameThatIsNoIdentifier() {
+  @Test func generateRefusesAnIncompleteConfig() {
     var noFolder = withKotlin()
     noFolder.schemaFolder = ""
     var noSwift = withKotlin()
@@ -652,9 +688,6 @@ struct GenerateTests {
     noFile.kotlin?.file = ""
     var noPackage = withKotlin()
     noPackage.kotlin?.package = ""
-    var badName = withKotlin()
-    badName.methods[0] = .post(
-      name: "put-note", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn)
     #expect(refusal(of: noFolder) == "swift-onerpc: schemaFolder is required")
     #expect(refusal(of: noSwift) == "swift-onerpc: swiftFile is required")
     #expect(refusal(of: noFile) == "swift-onerpc: kotlin.file is required")
@@ -662,10 +695,6 @@ struct GenerateTests {
     #expect(
       refusal(of: inSchema)
         == "swift-onerpc: swiftFile \(fixtureFolder)API.generated.swift is inside schemaFolder \(fixtureFolder), where it would be read as schema; write it where the server and the apps compile it"
-    )
-    #expect(
-      refusal(of: badName)
-        == "swift-onerpc: the method name \"put-note\" is not a letter then letters, digits and _, as a path and a function name are"
     )
     var missing = withKotlin()
     missing.schemaFolder = "Missing/"
@@ -683,17 +712,10 @@ struct GenerateTests {
     }
     var noSlash = withKotlin()
     noSlash.schemaFolder = "Schema"
-    var oneFunction = withKotlin()
-    oneFunction.methods = ["Ping", "ping"].map {
-      .post(name: $0, input: "Extra", output: "Extra", access: .signedIn)
-    }
     #expect(
       refusal(of: noSlash)
         == "swift-onerpc: schemaFolder Schema does not end in /, as a folder's path is written here"
     )
-    #expect(
-      refusal(of: oneFunction)
-        == "swift-onerpc: the methods Ping and ping have one client function, ping")
     var dotted = withKotlin()
     dotted.swiftFile = "./" + fixtureFolder + "API.generated.swift"
     #expect(
@@ -704,8 +726,7 @@ struct GenerateTests {
 
   @Test func aServerWritesItsFileBesideTheOthersAndNilWritesNone() throws {
     let schema = [
-      "A.swift": "struct PutNoteInput {}\nstruct PutNoteOutput {}\nstruct ListShelvesInput {}\n"
-        + "struct ListShelvesOutput {}\nstruct Extra {}\nstruct ErrorBody {}"
+      "A.swift": "enum PutNote: SignedIn \(emptyTypes)\nenum ListShelves: SignedOut \(emptyTypes)"
     ]
     var config = withKotlin()
     #expect(try generate(config, schema: schema).keys.sorted() == [kotlinFile, config.swiftFile])
@@ -743,29 +764,192 @@ struct GenerateTests {
     )
   }
 
-  @Test func aTypeTheConfigNamesThatNoSchemaDeclaresIsRefusedByTheValueThatNamesIt() {
-    var config = withKotlin()
-    config.kotlin = nil
-    config.otherTypes = []
-    config.methods = [
-      .post(name: "Put", input: "A", output: "Missing", access: .signedIn),
-      .get(name: "List", output: "Gone"),
-    ]
-    let schema = ["A.swift": "struct A {}"]
-    #expect(
-      refusal(of: config, schema: schema)
-        == "swift-onerpc: the method Put's output is Missing, and no struct Missing is declared under \(fixtureFolder)"
-    )
-    config.methods[0] = .post(name: "Put", input: "Lost", output: "A", access: .signedIn)
-    #expect(
-      refusal(of: config, schema: schema)
-        == "swift-onerpc: the method Put's input is Lost, and no struct Lost is declared under \(fixtureFolder)"
-    )
-    config.methods[0] = .post(name: "Put", input: "A", output: "A", access: .signedIn)
-    #expect(
-      refusal(of: config, schema: schema)
-        == "swift-onerpc: the method List's output is Gone, and no struct Gone is declared under \(fixtureFolder)"
-    )
+  private static let methodRule =
+    "a method is written enum Name: SignedIn (or : SignedOut, or : Get), and holds struct Input and struct Output, nothing else"
+
+  private static let whoCalls =
+    "a method says who calls it, enum Put: SignedIn (or : SignedOut, or : Get)"
+
+  private static let methodsOwn =
+    "a method or a method's own Input or Output, which no field holds; declare the struct two methods hold outside them"
+
+  private static let inheritsNothing =
+    "a schema struct inherits nothing, and one struct at a file's top level is written : Error, the API's error body"
+
+  @Test(arguments: [
+    (
+      "struct A {}",
+      "swift-onerpc: no method is declared under \(fixtureFolder); a method is written enum Name: SignedIn { struct Input { … }; struct Output { … } }, or SignedOut, or Get with an Output alone"
+    ),
+    (
+      "enum Put { struct Input {}; struct Output {} }",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: Put is written enum Put; \(whoCalls)"
+    ),
+    (
+      "\nenum Put: String { case a }",
+      "swift-onerpc: \(fixtureFolder)A.swift:2: Put is written enum Put: String; \(whoCalls)"
+    ),
+    (
+      "enum Put: SignedIn, Get \(emptyTypes)",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: Put is written enum Put: SignedIn, Get; \(whoCalls)"
+    ),
+    (
+      "enum Put: SignedIn { struct Input {} }",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: Put declares no struct Output; a method's answer is written struct Output { … } inside it, with no fields when it answers nothing"
+    ),
+    (
+      "enum Put: SignedOut { struct Output {} }",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: Put declares no struct Input; what a method takes is written struct Input { … } inside it, with no fields when it takes nothing"
+    ),
+    (
+      "enum Put: Get {\n  struct Input {}\n  struct Output {}\n}",
+      "swift-onerpc: \(fixtureFolder)A.swift:2: Put is a Get, which is sent with no body, and declares struct Input; take the Input out, or write enum Put: SignedOut"
+    ),
+    (
+      "enum Put: SignedIn {\n  struct Input {}\n  struct Output {}\n  struct Extra {}\n}",
+      "swift-onerpc: \(fixtureFolder)A.swift:4: Put has the struct Extra; \(methodRule); declare Extra outside the method"
+    ),
+    (
+      "enum Put: SignedIn {\n  case draft\n  struct Input {}\n  struct Output {}\n}",
+      "swift-onerpc: \(fixtureFolder)A.swift:2: Put has a case; \(methodRule)"
+    ),
+    (
+      "enum Put: SignedIn {\n  struct Input {}\n  struct Input {}\n  struct Output {}\n}",
+      "swift-onerpc: \(fixtureFolder)A.swift:3: Put declares Input twice"
+    ),
+    (
+      "enum Put<T>: SignedIn \(emptyTypes)",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: Put is generic; \(methodRule)"
+    ),
+    (
+      "enum Put: SignedIn \(emptyTypes)\nenum Put: SignedOut \(emptyTypes)",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: the method Put is declared here and at \(fixtureFolder)A.swift:2; the apps name each method once"
+    ),
+    (
+      "enum put: SignedIn \(emptyTypes)",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: a method is named put; a method's name begins with a capital letter, as its path and its types are written"
+    ),
+    (
+      "enum API: SignedIn \(emptyTypes)",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: a method is named API, a name the generated files use; give it another name"
+    ),
+    (
+      "enum `Self`: SignedIn \(emptyTypes)",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: a method is named `Self`, a word Swift reserves; give it another name"
+    ),
+    (
+      "struct Put {}\nenum Put: SignedIn { struct Input { var p: [Put] }; struct Output {} }",
+      "swift-onerpc: \(fixtureFolder)A.swift:2: Put is a method here and a struct at \(fixtureFolder)A.swift:1; the generated files hold both under one name, so give one another name"
+    ),
+    (
+      "enum Put: SignedIn {\n  struct Input: Error {}\n  struct Output {}\n}",
+      "swift-onerpc: \(fixtureFolder)A.swift:2: Put.Input is written : Error; \(inheritsNothing)"
+    ),
+    (
+      "struct A: Error {}\nstruct B: Error {}\nenum Put: SignedIn \(emptyTypes)",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: A is written : Error here and another struct at \(fixtureFolder)A.swift:2; the API has one error body"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var o: Put.Output }; struct Output {} }",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: Put.Input.o has type Put.Output, \(methodsOwn)"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var o: Output }; struct Output {} }",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: Put.Input.o has type Output, \(methodsOwn)"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var next: [Put] }; struct Output {} }",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: Put.Input.next has type [Put], \(methodsOwn)"
+    ),
+    (
+      "enum Put: SignedIn \(emptyTypes)\nextension Put.Input { enum CodingKeys: String, CodingKey { case a } }",
+      "swift-onerpc: \(fixtureFolder)A.swift:2: Put.Input is extended; a method and its Input and Output are declared in one place, a CodingKeys inside its struct"
+    ),
+    (
+      "enum Put: SignedIn \(emptyTypes)\n\nextension Put {}",
+      "swift-onerpc: \(fixtureFolder)A.swift:3: Put is extended; a method and its Input and Output are declared in one place, a CodingKeys inside its struct"
+    ),
+    (
+      "enum Café: SignedIn \(emptyTypes)",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: a method is named Café; its name is its path, so it is ASCII letters, digits and _"
+    ),
+    (
+      "enum Scope {\n  enum Put: SignedIn \(emptyTypes)\n}",
+      "swift-onerpc: \(fixtureFolder)A.swift:2: Put is declared inside another declaration; a method is an enum at a file's top level"
+    ),
+    (
+      "struct Put: SignedIn { var a: String }",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: Put is a struct written : SignedIn; a method is an enum, enum Put: SignedIn (or : SignedOut, or : Get)"
+    ),
+    (
+      "struct A: Codable {}\nenum Put: SignedIn { struct Input { var a: [A] }; struct Output {} }",
+      "swift-onerpc: \(fixtureFolder)A.swift:1: A is written : Codable; \(inheritsNothing)"
+    ),
+    (
+      "enum Put: SignedIn {\n  struct Input {\n    struct Body: Error {}\n    var b: [Body]\n  }\n  struct Output {}\n}",
+      "swift-onerpc: \(fixtureFolder)A.swift:3: Body is written : Error; \(inheritsNothing)"
+    ),
+  ])
+  func generateRefusesAMethodThatIsNotWrittenAsOne(source: String, want: String) {
+    #expect(refusal(of: withKotlin(), schema: ["A.swift": source]) == want)
+  }
+
+  @Test func aMethodsTypesAreWrittenInsideItAndAStructTheyHoldBesideIt() throws {
+    let source = """
+      struct Note { var id: String }
+      struct Refused: Error { var code: String }
+      enum PutNote: SignedIn {
+        struct Input { var note: Note }
+        struct Output {}
+      }
+      """
+    let written = try generate(withKotlin(), schema: ["A.swift": source])
+    let swift = try #require(written["ios/App/API.generated.swift"])
+    let kotlin = try #require(written[kotlinFile])
+    let nested = """
+          public enum PutNote {
+              public struct Input: Codable, Hashable, Sendable {
+                  public var note: Note
+
+                  public init(
+                      note: Note = .init()
+                  ) {
+                      self.note = note
+                  }
+
+                  enum CodingKeys: String, CodingKey {
+                      case note = "note"
+                  }
+              }
+
+              public struct Output: Codable, Hashable, Sendable {
+                  public init() {}
+              }
+          }
+
+      """
+    #expect(swift.contains(nested), "the Swift file is\n\(swift)")
+    for want in [
+      "    public struct Note: Codable, Hashable, Sendable {\n",
+      "    public struct Refused: Codable, Hashable, Sendable {\n",
+      "extension API.PutNote.Input {\n",
+      "            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .init()\n",
+    ] {
+      #expect(swift.contains(want), "the Swift file is\n\(swift)")
+    }
+    let object = """
+      object PutNote {
+        @Serializable
+        data class Input(
+            @SerialName("note") val note: Note = Note(),
+        )
+
+        @Serializable data object Output
+      }
+
+      """
+    #expect(kotlin.contains(object), "the Kotlin file is\n\(kotlin)")
+    #expect(kotlin.contains("\n@Serializable\ndata class Refused(\n"))
   }
 
   @Test func anEmptyPathPrefixIsTaken() throws {

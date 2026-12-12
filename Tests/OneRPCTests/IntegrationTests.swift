@@ -13,49 +13,33 @@ private let serverFile = "integration/swift/Sources/Server/API.server.generated.
 
 func integration() -> Config {
   Config(
-    methods: [
-      .post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn),
-      .get(name: "ListShelves", output: "ListShelvesOutput"),
-      .post(name: "PutDraft", input: "PutNoteInput", output: "PutNoteOutput", access: .signedOut),
-    ],
-    otherTypes: ["Extra", "ErrorBody", "ListShelvesInput"], pathPrefix: "v1/",
-    schemaFolder: schemaFolder,
+    pathPrefix: "v1/", schemaFolder: schemaFolder,
     swiftFile: "integration/swift/Sources/App/API.generated.swift",
     kotlin: Kotlin(
       file: "integration/kotlin/src/main/kotlin/app/api/Api.generated.kt", package: kotlinPackage),
     server: Server(file: serverFile, apiModule: "App"))
 }
 
-extension Method {
-  var typeNames: [String] {
-    switch self {
-    case .post(_, let input, let output, _): [input, output]
-    case .get(_, let output): [output]
-    }
-  }
-}
-
-func schema() throws -> [(file: String, text: String)] {
+func integrationSources() throws -> [(file: String, text: String)] {
   let file = schemaFolder + "Wire.swift"
   return [(file, try String(contentsOf: root.appending(path: file), encoding: .utf8))]
 }
 
-private func structures(roots: [String], with probe: String? = nil) throws -> [Structure] {
-  var sources = try schema()
-  if let probe {
-    sources.append((schemaFolder + "Probe.swift", probe))
-  }
-  return try structures(
-    named: roots.map { NamedType(name: $0, namedBy: "a probe") }, sources: sources,
+func integrationSchema() throws -> Schema {
+  try schema(sources: try integrationSources(), schemaFolder: schemaFolder)
+}
+
+/// The first field of struct Probe, declared by probe beside the integration schema and held by a method.
+private func probedField(_ probe: String) throws -> Field? {
+  let method = "\nenum ProbeIt: SignedOut { struct Input { var probe: Probe }; struct Output {} }"
+  let found = try schema(
+    sources: try integrationSources() + [(schemaFolder + "Probe.swift", probe + method)],
     schemaFolder: schemaFolder)
+  return found.structures.first { $0.name == "Probe" }?.fields.first
 }
 
 private func fixture() throws -> WireFixture {
-  let config = integration()
-  return WireFixture(
-    structures: try structures(
-      roots: config.methods.flatMap(\.typeNames) + config.otherTypes
-    ))
+  WireFixture(structures: try integrationSchema().structures)
 }
 
 private func faults(of value: JSON, path: String, seen: inout [String: String]) -> [String] {
@@ -140,7 +124,7 @@ struct IntegrationTests {
 
   @Test func everyTypesSampleSetsEachFieldToAValueOfItsOwn() throws {
     let wire = try fixture()
-    #expect(wire.structures.count == 8)
+    #expect(wire.structures.count == 11)
     for structure in wire.structures {
       let sample = try wire.sample(of: structure)
       guard case .object(let fields) = sample else {
@@ -212,7 +196,7 @@ struct IntegrationTests {
         leaf, leaf + "?", "[\(leaf)]", leaf + "??", "[\(leaf)]?", "[\(leaf)?]", "[[\(leaf)]]",
       ] {
         let probe = "import Foundation\nstruct Probe { var x: \(type) }"
-        guard let probed = try? structures(roots: ["Probe"], with: probe).last?.fields.first else {
+        guard let probed = try? probedField(probe) else {
           continue
         }
         taken.append(type)
@@ -233,10 +217,6 @@ struct IntegrationTests {
         "Note", "Note?", "[Note]", "Note??", "[Note]?", "[Note?]", "[[Note]]",
         "Extra", "Extra?", "[Extra]", "Extra??", "[Extra]?", "[Extra?]", "[[Extra]]",
       ])
-    let config = integration()
-    let fromMethods = try structures(
-      roots: config.methods.flatMap(\.typeNames))
-    let names = Set(wire.structures.map(\.name))
     let isNestedTwoDeep = try wire.structures.contains { outer in
       try outer.fields.contains { field in
         try field.type.structure.map {
@@ -249,11 +229,26 @@ struct IntegrationTests {
     #expect(
       wire.structures.flatMap(\.fields).contains { $0.jsonName != $0.name },
       "no integration type gives a field another JSON name")
-    #expect(fromMethods.count < names.count, "no integration type is a root outside the methods")
-    let hasGet = integration().methods.contains {
-      if case .get = $0 { true } else { false }
+    let methods = try integrationSchema().methods
+    let hasGet = methods.contains { if case .get = $0.call { true } else { false } }
+    let hasSignedOut = methods.contains {
+      if case .post(_, .signedOut) = $0.call { true } else { false }
+    }
+    let hasSignedIn = methods.contains {
+      if case .post(_, .signedIn) = $0.call { true } else { false }
+    }
+    let takesNothing = methods.contains {
+      if case .post(let input, _) = $0.call { input.fields.isEmpty } else { false }
     }
     #expect(hasGet, "no integration method is a get")
+    #expect(hasSignedOut, "no integration method is a signed-out post")
+    #expect(hasSignedIn, "no integration method is a signed-in post")
+    #expect(takesNothing, "no integration method takes an Input with no fields")
+    let found = try integrationSchema()
+    let heldByAField = Set(found.structures.flatMap(\.fields).compactMap(\.type.structure))
+    #expect(
+      found.shared.contains { !heldByAField.contains($0.name) },
+      "no integration struct is the error body, which no field holds")
   }
 
   @Test func theAppsTestsHoldTheirJudgments() throws {
@@ -276,7 +271,7 @@ struct IntegrationTests {
       #expect(kotlin.contains("decoded(\(name).serializer(), json))\n"))
     }
     for line in [
-      "try #expect(samples().count == 8)",
+      "try #expect(samples().count == 11)",
       "        let url = URL(fileURLWithPath: #filePath)\n            "
         + String(repeating: ".deletingLastPathComponent()", count: 5) + "\n",
       "\nimport App\n",
@@ -296,7 +291,7 @@ struct IntegrationTests {
     }
     #expect(!swift.contains("@testable"))
     for line in [
-      "assertEquals(8, samples.size)",
+      "assertEquals(11, samples.size)",
       #"File("../../integration/wire.json")"#,
       #"assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))"#,
       #"assertEquals("Shelf from $json", Shelf(), decoded(Shelf.serializer(), json))"#,

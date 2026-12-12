@@ -32,34 +32,53 @@ struct Shelf {
   var subtitle: String??
 }
 
-struct PutNoteInput {
-  var note: Note
-  var shelf: String
-}
+enum PutNote: SignedIn {
+  struct Input {
+    var note: Note
+    var shelf: String
+  }
 
-struct PutNoteOutput {
-  var shelf: Shelf
-}
-
-struct ListShelvesInput {}
-
-struct ListShelvesOutput {
-  var shelves: [Shelf]
-  var urlPath: String
-  var marker: Extra
-  var lastMarker: Extra?
-  var markers: [Extra]
-
-  enum CodingKeys: String, CodingKey {
-    case shelves
-    case urlPath = "url_path"
-    case marker
-    case lastMarker = "last_marker"
-    case markers
+  struct Output {
+    var shelf: Shelf
   }
 }
 
-struct ErrorBody {
+enum PutDraft: SignedOut {
+  struct Input {
+    var note: Note
+    var weight: Double
+  }
+
+  struct Output {
+    var shelf: Shelf
+  }
+}
+
+enum ListShelves: Get {
+  struct Output {
+    var shelves: [Shelf]
+    var urlPath: String
+    var marker: Extra
+    var lastMarker: Extra?
+    var markers: [Extra]
+
+    enum CodingKeys: String, CodingKey {
+      case shelves
+      case urlPath = "url_path"
+      case marker
+      case lastMarker = "last_marker"
+      case markers
+    }
+  }
+}
+
+enum Ping: SignedOut {
+  struct Input {}
+
+  struct Output {}
+}
+
+struct ErrorBody: Error {
   var code: String
   var message: String
 }

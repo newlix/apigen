@@ -38,19 +38,8 @@ acceptance() {
   fi
 }
 
-# a Swift test cannot see a default: a call that leaves the argument out compiles with one
-access() {
-  if grep -n 'case post(.*=' Sources/OneRPC/Config.swift; then
-    echo "Method.post has an argument with a default: each method says its access, and its other arguments, where it is listed"
-    return 1
-  fi
-  grep -q 'case post(name: String, input: String, output: String, access: Access)$' Sources/OneRPC/Config.swift ||
-    { echo "Sources/OneRPC/Config.swift no longer declares Method.post as this check reads it; correct the check"; return 1; }
-}
-
 run format scripts/swift-format.sh lint
 run acceptance acceptance
-run access access
 run build swift build --build-tests
 run test tests
 run apps ./integration.sh "$mac"

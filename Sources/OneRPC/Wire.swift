@@ -68,42 +68,223 @@ let takenNames: Set<String> = [
   "ApiTimeSerializer", "ApiTransport", "API_PATH_PREFIX", "APIRequest", "APIVerb", "APIResponse",
   "APICallError", "ApiRequest", "ApiResponse", "ApiCallException", "ApiRefused",
   "ApiUnreadableOutput", "ApiUnwritableInput", "ApiVerb", "IllegalArgumentException", "Exception",
-  "Throwable", "GET", "POST",
+  "Throwable", "GET", "POST", "Input", "Output",
 ]
 
-struct NamedType {
-  let name: String
-  let namedBy: String
+struct Schema {
+  /// The structs outside the methods, each after those it holds outside a list.
+  var shared: [Structure]
+  var methods: [Method]
+
+  var structures: [Structure] { shared + methods.flatMap(\.structures) }
 }
 
-func structures(named: [NamedType], sources: [(file: String, text: String)], schemaFolder: String)
-  throws(Refusal)
-  -> [Structure]
+/// Its Input and Output are named "<method>.Input" and "<method>.Output", as the generated files reach them.
+struct Method {
+  let name: String
+  let call: Call
+  let output: Structure
+
+  enum Call {
+    /// A GET, which a cache in front of the server can answer, so it is called signed out.
+    case get
+    case post(input: Structure, access: Access)
+  }
+
+  var structures: [Structure] {
+    switch call {
+    case .get: [output]
+    case .post(let input, _): [input, output]
+    }
+  }
+}
+
+enum Access {
+  case signedOut
+  case signedIn
+}
+
+/// What a method's enum inherits, which says who calls it.
+enum Marker: String, CaseIterable {
+  case signedIn = "SignedIn"
+  case signedOut = "SignedOut"
+  case get = "Get"
+
+  /// "enum Put: SignedIn (or : SignedOut, or : Get)"
+  static func written(for name: String) -> String {
+    let others = allCases.dropFirst().map { "or : \($0.rawValue)" }.joined(separator: ", ")
+    return "enum \(name): \(allCases[0].rawValue) (\(others))"
+  }
+}
+
+func schema(sources: [(file: String, text: String)], schemaFolder: String) throws(Refusal) -> Schema
 {
   var walk = Walk(schemaFolder: schemaFolder)
+  var declaredMethods: [MethodDeclaration] = []
+  var structsInOrder: [StructDeclaration] = []
+  var extensions: [Extension] = []
   for source in sources {
     let found = try declarations(in: source.text, file: source.file)
     for declared in found.structs {
       walk.declared[declared.name, default: []].append(declared)
+      structsInOrder.append(declared)
     }
+    declaredMethods += found.methods
+    extensions += found.extensions
     for added in found.extensions where walk.extensions[added.name] == nil {
       walk.extensions[added.name] = added
     }
   }
-  for type in named {
-    guard let declaration = try walk.declaration(named: type.name) else {
-      throw Refusal(
-        "\(type.namedBy) is \(type.name), and no struct \(type.name) is declared under \(schemaFolder)"
-      )
-    }
+  if let marked = structsInOrder.first(where: { declared in
+    declared.inherited.contains { Marker(rawValue: $0) != nil }
+  }) {
+    throw Refusal(
+      "\(marked.name) is a struct written : \(marked.inherited.joined(separator: ", ")); a method is an enum, \(Marker.written(for: marked.name))",
+      file: marked.file, line: marked.line)
+  }
+  guard !declaredMethods.isEmpty else {
+    throw Refusal(
+      "no method is declared under \(schemaFolder); a method is written enum Name: SignedIn { struct Input { … }; struct Output { … } }, or SignedOut, or Get with an Output alone"
+    )
+  }
+  walk.methodNames = Set(declaredMethods.map(\.name))
+  var methods: [Method] = []
+  for declared in declaredMethods {
+    methods.append(
+      try method(
+        declared, among: declaredMethods, extensions: extensions, walk: &walk))
+  }
+  let errors = structsInOrder.filter { $0.inherited == ["Error"] && !$0.isNested }
+  if errors.count > 1 {
+    let others = errors.dropFirst().map { "\($0.file):\($0.line)" }.joined(separator: " and at ")
+    throw Refusal(
+      "\(errors[0].name) is written : Error here and another struct at \(others); the API has one error body",
+      file: errors[0].file, line: errors[0].line)
+  }
+  if let error = errors.first, let declaration = try walk.declaration(named: error.name) {
     try walk.visit(declaration)
+  }
+  if let unused = structsInOrder.first(where: { !walk.seen.contains($0.name) }) {
+    throw Refusal(
+      "\(unused.name) is declared and no method reaches it; hold it in a field of a method's Input or Output, or take it out",
+      file: unused.file, line: unused.line)
   }
   if let cycle = cycle(in: walk.found), let first = try walk.declaration(named: cycle[0]) {
     throw Refusal(
       "\(cycle.joined(separator: " holds ")) with no list between, and a Swift struct cannot hold itself; hold it in a list",
       file: first.file, line: first.line)
   }
-  return walk.found
+  return Schema(shared: walk.found, methods: methods)
+}
+
+private func method(
+  _ declared: MethodDeclaration, among all: [MethodDeclaration], extensions: [Extension],
+  walk: inout Walk
+) throws(Refusal) -> Method {
+  let name = declared.name
+  func refusal(_ text: String, line: Int? = nil) -> Refusal {
+    Refusal(text, file: declared.file, line: line ?? declared.line)
+  }
+  let twins = all.filter { $0.name == name }
+  if twins.count > 1, let first = twins.first {
+    let others = twins.dropFirst().map { "\($0.file):\($0.line)" }.joined(separator: " and at ")
+    throw Refusal(
+      "the method \(name) is declared here and at \(others); the apps name each method once",
+      file: first.file, line: first.line)
+  }
+  if declared.isNested {
+    throw refusal(
+      "\(name) is declared inside another declaration; a method is an enum at a file's top level")
+  }
+  try refuseName(name, of: .method, file: declared.file, line: declared.line)
+  if let twin = walk.declared[name]?.first {
+    throw refusal(
+      "\(name) is a method here and a struct at \(twin.file):\(twin.line); the generated files hold both under one name, so give one another name"
+    )
+  }
+  guard declared.inherited.count == 1, let marker = Marker(rawValue: declared.inherited[0]) else {
+    let after = declared.inherited.isEmpty ? "" : ": " + declared.inherited.joined(separator: ", ")
+    throw refusal(
+      "\(name) is written enum \(name)\(after); a method says who calls it, \(Marker.written(for: name))"
+    )
+  }
+  if let problem = declared.problems.first {
+    throw refusal(problem.text, line: problem.line)
+  }
+  for owned in [name, "\(name).Input", "\(name).Output"] {
+    if let added = extensions.first(where: { $0.written == owned }) {
+      throw Refusal(
+        "\(owned) is extended; a method and its Input and Output are declared in one place, a CodingKeys inside its struct",
+        file: added.file, line: added.line)
+    }
+  }
+  guard let output = declared.output else {
+    throw refusal(
+      "\(name) declares no struct Output; a method's answer is written struct Output { … } inside it, with no fields when it answers nothing"
+    )
+  }
+  switch marker {
+  case .get:
+    if let input = declared.input {
+      throw refusal(
+        "\(name) is a Get, which is sent with no body, and declares struct Input; take the Input out, or write enum \(name): SignedOut",
+        line: input.line)
+    }
+    return Method(name: name, call: .get, output: try walk.structure(ofAMethods: output))
+  case .signedIn, .signedOut:
+    guard let input = declared.input else {
+      throw refusal(
+        "\(name) declares no struct Input; what a method takes is written struct Input { … } inside it, with no fields when it takes nothing"
+      )
+    }
+    return Method(
+      name: name,
+      call: .post(
+        input: try walk.structure(ofAMethods: input),
+        access: marker == .signedIn ? .signedIn : .signedOut),
+      output: try walk.structure(ofAMethods: output))
+  }
+}
+
+enum Named {
+  case method
+  case structure
+
+  var words: String {
+    switch self {
+    case .method: "a method"
+    case .structure: "a struct of the API"
+    }
+  }
+}
+
+private func refuseName(_ name: String, of kind: Named, file: String, line: Int) throws(Refusal) {
+  if name.contains("`") {
+    throw Refusal(
+      "\(kind.words) is named \(name), a word Swift reserves; give it another name", file: file,
+      line: line)
+  }
+  if takenNames.contains(name) {
+    throw Refusal(
+      "\(kind.words) is named \(name), a name the generated files use; give it another name",
+      file: file, line: line)
+  }
+  if name.first.map({ $0.isASCII && $0.isUppercase }) != true {
+    let why =
+      switch kind {
+      case .method:
+        "a method's name begins with a capital letter, as its path and its types are written"
+      case .structure:
+        "a struct's name begins with a capital letter, as no name the generated files write beside it does"
+      }
+    throw Refusal("\(kind.words) is named \(name); \(why)", file: file, line: line)
+  }
+  if kind == .method, !name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") })
+  {
+    throw Refusal(
+      "a method is named \(name); its name is its path, so it is ASCII letters, digits and _",
+      file: file, line: line)
+  }
 }
 
 private func cycle(in structures: [Structure]) -> [String]? {
@@ -139,6 +320,7 @@ private struct Walk {
   let schemaFolder: String
   var declared: [String: [StructDeclaration]] = [:]
   var extensions: [String: Extension] = [:]
+  var methodNames: Set<String> = []
   var seen: Set<String> = []
   var found: [Structure] = []
 
@@ -153,6 +335,7 @@ private struct Walk {
     return first
   }
 
+  /// A struct outside the methods, found once, after the structs its fields hold.
   mutating func visit(_ declaration: StructDeclaration) throws(Refusal) {
     let name = declaration.name
     let file = declaration.file
@@ -160,26 +343,36 @@ private struct Walk {
       return
     }
     seen.insert(name)
-    if name.contains("`") {
-      throw Refusal(
-        "a struct of the API is named \(name), a word Swift reserves; give it another name",
-        file: file, line: declaration.line)
-    }
+    try refuseName(name, of: .structure, file: file, line: declaration.line)
     if let added = extensions[name] {
       throw Refusal(
         "\(name) is extended; a schema struct is declared in one place, its CodingKeys inside it",
         file: added.file, line: added.line)
     }
-    if takenNames.contains(name) {
-      throw Refusal(
-        "a struct of the API is named \(name), a name the generated files use; give it another name",
-        file: file, line: declaration.line)
+    let isTheError = declaration.inherited == ["Error"] && !declaration.isNested
+    if !declaration.inherited.isEmpty, !isTheError {
+      throw inheritanceRefusal(declaration)
     }
-    if name.first.map({ $0.isASCII && $0.isUppercase }) != true {
-      throw Refusal(
-        "a struct of the API is named \(name); a struct's name begins with a capital letter, as no name the generated files write beside it does",
-        file: file, line: declaration.line)
+    found.append(try structure(of: declaration))
+  }
+
+  /// A method's Input or Output, which no field holds and no name check reads: its name is the method's.
+  mutating func structure(ofAMethods declaration: StructDeclaration) throws(Refusal) -> Structure {
+    if !declaration.inherited.isEmpty {
+      throw inheritanceRefusal(declaration)
     }
+    return try structure(of: declaration)
+  }
+
+  private func inheritanceRefusal(_ declaration: StructDeclaration) -> Refusal {
+    Refusal(
+      "\(declaration.name) is written : \(declaration.inherited.joined(separator: ", ")); a schema struct inherits nothing, and one struct at a file's top level is written : Error, the API's error body",
+      file: declaration.file, line: declaration.line)
+  }
+
+  private mutating func structure(of declaration: StructDeclaration) throws(Refusal) -> Structure {
+    let name = declaration.name
+    let file = declaration.file
     if let problem = declaration.problems.first {
       throw Refusal(problem.text, file: file, line: problem.line)
     }
@@ -224,7 +417,7 @@ private struct Walk {
           file: file, line: key.line)
       }
     }
-    found.append(Structure(name: name, fields: fields))
+    return Structure(name: name, fields: fields)
   }
 
   private func keyLine(of property: Property, in declaration: StructDeclaration) -> Int {
@@ -309,11 +502,17 @@ private struct Walk {
       return .list(try wire(inner, at: inside))
     case .optional(let inner): return .optional(try wire(inner, at: inside))
     case .named(let name):
+      if ["Input", "Output"].contains(name) || methodNames.contains(name) {
+        throw refusal(methodsOwn)
+      }
       guard try declaration(named: name) != nil else {
         throw refusal(", and no struct \(name) is declared under \(schemaFolder); \(typeRule)")
       }
       return .structure(name)
     case .other:
+      if place.typeText.contains(".Input") || place.typeText.contains(".Output") {
+        throw refusal(methodsOwn)
+      }
       throw refusal(", which the apps cannot read; \(typeRule)")
     case .date:
       if place.isTop {
@@ -327,6 +526,9 @@ private struct Walk {
       throw refusal("; a time is a field of type Date? with nothing more around it")
     }
   }
+
+  private let methodsOwn =
+    ", a method or a method's own Input or Output, which no field holds; declare the struct two methods hold outside them"
 
   private var typeRule: String {
     "a field's type is String, Bool, Int, Int64, Double, Date?, T?, [T] or a struct declared under \(schemaFolder)"

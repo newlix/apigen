@@ -13,14 +13,17 @@ func serverText(methods: [Method], apiModule: String, schemaFolder: String) -> S
 
       """
     }
-    switch method {
-    case .get(let name, let output):
+    let name = method.name
+    let output = method.output.name
+    switch method.call {
+    case .get:
       signedOut += "    func \(function)() async throws(Failure) -> API.\(output)\n"
       answers += "    case .get(name: \"\(name)\"):\n"
       answers += handled(output, "signedOut.\(function)()")
       wrongVerbs += "    case .post(name: \"\(name)\", _):\n"
       wrongVerbs += "        throw .wrongVerb(method: \"\(name)\", allowed: .get)\n"
-    case .post(let name, let input, let output, let access):
+    case .post(let input, let access):
+      let input = input.name
       answers += "    case .post(name: \"\(name)\", let body):\n"
       let read = "        let input: API.\(input) = try Failed.input(body, of: \"\(name)\")\n"
       switch access {
@@ -85,7 +88,7 @@ func serverText(methods: [Method], apiModule: String, schemaFolder: String) -> S
   let failure = signedIn.isEmpty ? "SignedOut.Failure" : "SignedIn.Failure"
   let oneFailure =
     signedOut.isEmpty || signedIn.isEmpty ? "" : " where SignedOut.Failure == SignedIn.Failure"
-  let hasPost = methods.contains { if case .post = $0 { true } else { false } }
+  let hasPost = methods.contains { if case .post = $0.call { true } else { false } }
   out += """
     /// Everything apiResponse throws.
     public enum APIResponseError<Failure: Error>: Error {

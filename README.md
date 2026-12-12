@@ -9,12 +9,13 @@ server to write, so a method the server does not handle does not compile. A miss
 already installed. The Swift types are public, `Codable`, `Hashable` and `Sendable`, with a public memberwise init
 whose every argument defaults to its field's zero value.
 
-The schema is plain Swift structs in a folder no target compiles. `OneRPC` reads it as syntax: each struct's `var`
-properties are its fields, a field's JSON name is its property's own name (or its raw value in a `CodingKeys` enum the
-struct declares), and `Config` lists the methods and any other types the apps use.
+The schema is plain Swift in a folder no target compiles, which `OneRPC` reads as syntax. A method is an enum that
+says who calls it and holds what it takes and what it answers; a struct two methods share is declared beside them.
+Each struct's `var` properties are its fields, and a field's JSON name is its property's own name (or its raw value
+in a `CodingKeys` enum the struct declares).
 
 ```swift
-// Schema/Note.swift
+// Schema/Notes.swift
 import Foundation
 
 struct Note {
@@ -22,19 +23,37 @@ struct Note {
   var due: Date?
 }
 
-struct PutNoteInput {
-  var note: Note
+enum PutNote: SignedIn {
+  struct Input {
+    var note: Note
+  }
+
+  struct Output {
+    var note: Note
+  }
 }
 
-struct PutNoteOutput {
-  var note: Note
+enum ListNotes: Get {
+  struct Output {
+    var notes: [Note]
+  }
 }
 
-struct ErrorBody {
+struct ErrorBody: Error {
   var code: String
   var message: String
 }
 ```
+
+- `enum Name: SignedIn` is a method of a signed-in caller, `enum Name: SignedOut` one called before sign-in; each
+  holds `struct Input` and `struct Output`, with no fields when it takes or answers nothing. Its path is the path
+  prefix and `Name`, sent as a POST of its input's JSON.
+- `enum Name: Get` holds `struct Output` alone: it is sent as a GET with no body and called signed out, as a cache in
+  front of the server can answer it.
+- A struct outside the methods is one their fields hold, or the one written `: Error`, the body of an error response.
+  A struct no method reaches is refused, and so is one that inherits anything else.
+- A method's name begins with a capital letter and is ASCII letters, digits and `_`, as its path is; it is no
+  struct's name and no name the generated files use. Its `Input` and `Output` are its own: no field holds them.
 
 ```swift
 // swift-tools-version: 6.2
@@ -61,9 +80,7 @@ import OneRPC
 
 func config() -> Config {
   Config(
-    methods: [.post(name: "PutNote", input: "PutNoteInput", output: "PutNoteOutput", access: .signedIn)],
-    otherTypes: ["ErrorBody"], pathPrefix: "v1/", schemaFolder: "Schema/",
-    swiftFile: "Sources/API/API.generated.swift",
+    pathPrefix: "v1/", schemaFolder: "Schema/", swiftFile: "Sources/API/API.generated.swift",
     kotlin: Kotlin(file: "android/app/src/main/java/app/api/Api.generated.kt", package: "app.api"),
     server: nil)
 }
@@ -98,11 +115,6 @@ import Testing
 
 ## Config
 
-- `methods`: the calls an app makes, each `.post(name:input:output:access:)` or `.get(name:output:)`. `access` is
-  `.signedOut` for a method called before sign-in and `.signedIn` for one of a signed-in caller. A get is sent as a
-  GET with no body and is called signed out, as a cache in front of the server can answer it.
-  A method the apps never call is left out.
-- `otherTypes`: the types the apps read besides the methods' inputs and outputs (an error response's body).
 - `pathPrefix`: what every method's path starts with, relative to the server's base URL: `""` or folders each ending
   in a slash, `"v1/"`. The generated files hold it as `API.pathPrefix` and `API_PATH_PREFIX`.
 - `schemaFolder`: the schema's folder, ending in `/`, read with its subfolders.
@@ -136,7 +148,7 @@ struct HTTP: APITransport {
   }
 }
 
-let output = try await HTTP(server: server).putNote(API.PutNoteInput(note: note, shelf: "inbox"))
+let output = try await HTTP(server: server).putNote(API.PutNote.Input(note: note))
 ```
 
 `send` reads the request's `verb`, `path` and `body`; its cases, `.get(name:)` and `.post(name:body:)`, are what a
@@ -155,7 +167,7 @@ kind has no protocol of that kind. The file imports Foundation and `apiModule` a
 
 ```swift
 struct SignedIn: APISignedInHandler {
-  func putNote(_ input: API.PutNoteInput, as identity: UserID) async throws(Refused) -> API.PutNoteOutput {
+  func putNote(_ input: API.PutNote.Input, as identity: UserID) async throws(Refused) -> API.PutNote.Output {
     …
   }
 }
@@ -186,15 +198,16 @@ compiler refuses it without.
 
 A field is written `var name: Type`, where the name begins with a small letter and is not `self` or `hashValue` (a
 JSON name of another spelling is a case's raw value in `CodingKeys`), and the type is `String`, `Bool`, `Int`, `Int64`
-(Kotlin `Long` for both; 64 bits on every server and phone these run on), `Double`, `Date?`, `T?`, `[T]` or a struct of the schema, found by its
-own name, which begins with a capital letter, wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else,
+(Kotlin `Long` for both; 64 bits on every server and phone these run on), `Double`, `Date?`, `T?`, `[T]` or a struct of the schema outside
+the methods, found by its own name, which begins with a capital letter, wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else,
 and its `CodingKeys` holds cases alone, one for each field.
 
-What `generate`, `write` and `staleFiles` cannot write they refuse by throwing a `Refusal`. One about the schema opens
-with its file and line and names the type, the field and the way to write it; one about the `Config` names its value:
+What `generate`, `write` and `staleFiles` cannot write they refuse by throwing a `Refusal`. One about a declaration
+of the schema opens with its file and line and names the type, the field and the way to write it; one about the
+`Config` names its value:
 
 ```
-swift-onerpc: Schema/Note.swift:6: Note.due has type Date; a time is a field of type Date?, nil for no time
+swift-onerpc: Schema/Notes.swift:5: Note.due has type Date; a time is a field of type Date?, nil for no time
 ```
 
 A word Swift or Kotlin reserves is written between backticks.
@@ -241,7 +254,6 @@ It exits non-zero unless each ran and passed.
 scripts/gate.sh <mac-ssh-host>
 ```
 
-swift-format's lint with `.swift-format`, no `@testable` in `Tests/AcceptanceTests`, no default on an argument of
-`Method.post`, the build with every warning
+swift-format's lint with `.swift-format`, no `@testable` in `Tests/AcceptanceTests`, the build with every warning
 an error, `swift test`, and `./integration.sh`; it prints each step with its seconds, then `gate: ok`. Both scripts
 run `swift test` with `ONERPC_UPDATE` unset: they check `integration/` and never rewrite it.

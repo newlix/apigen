@@ -44,9 +44,8 @@ private func swiftDefault(_ type: FieldType) -> String {
   }
 }
 
-func swiftText(
-  methods: [Method], pathPrefix: String, schemaFolder: String, structures: [Structure]
-) -> String {
+func swiftText(_ schema: Schema, pathPrefix: String, schemaFolder: String) -> String {
+  let structures = schema.structures
   var out = header(schemaFolder: schemaFolder)
   out += """
 
@@ -57,30 +56,18 @@ func swiftText(
     public enum API {
 
     """
-  for structure in structures {
-    out += "    public struct \(structure.name): Codable, Hashable, Sendable {\n"
-    if structure.fields.isEmpty {
-      out += "        public init() {}\n    }\n\n"
-      continue
+  for structure in schema.shared {
+    out += declaration(of: structure, named: structure.name, indent: "    ") + "\n"
+  }
+  for method in schema.methods {
+    out += "    public enum \(method.name) {\n"
+    switch method.call {
+    case .get: break
+    case .post(let input, _):
+      out += declaration(of: input, named: "Input", indent: "        ") + "\n"
     }
-    for field in structure.fields {
-      out += "        public var \(escapedName(field)): \(swiftType(field.type))\n"
-    }
-    out += "\n        public init(\n"
-    for (index, field) in structure.fields.enumerated() {
-      let comma = index == structure.fields.count - 1 ? "" : ","
-      out +=
-        "            \(escapedName(field)): \(swiftType(field.type)) = \(swiftDefault(field.type))\(comma)\n"
-    }
-    out += "        ) {\n"
-    for field in structure.fields {
-      out += "            self.\(escapedName(field)) = \(escapedName(field))\n"
-    }
-    out += "        }\n\n        enum CodingKeys: String, CodingKey {\n"
-    for field in structure.fields {
-      out += "            case \(escapedName(field)) = \"\(field.jsonName)\"\n"
-    }
-    out += "        }\n    }\n\n"
+    out += declaration(of: method.output, named: "Output", indent: "        ")
+    out += "    }\n\n"
   }
   out += """
         /// What every method's path starts with, relative to the server's base URL.
@@ -95,8 +82,33 @@ func swiftText(
   if structures.contains(where: \.hasTime) {
     out += swiftTimeCoding
   }
-  out += client(methods: methods)
+  out += client(methods: schema.methods)
   return out
+}
+
+private func declaration(of structure: Structure, named name: String, indent: String) -> String {
+  var out = "\(indent)public struct \(name): Codable, Hashable, Sendable {\n"
+  if structure.fields.isEmpty {
+    return out + "\(indent)    public init() {}\n\(indent)}\n"
+  }
+  for field in structure.fields {
+    out += "\(indent)    public var \(escapedName(field)): \(swiftType(field.type))\n"
+  }
+  out += "\n\(indent)    public init(\n"
+  for (index, field) in structure.fields.enumerated() {
+    let comma = index == structure.fields.count - 1 ? "" : ","
+    out +=
+      "\(indent)        \(escapedName(field)): \(swiftType(field.type)) = \(swiftDefault(field.type))\(comma)\n"
+  }
+  out += "\(indent)    ) {\n"
+  for field in structure.fields {
+    out += "\(indent)        self.\(escapedName(field)) = \(escapedName(field))\n"
+  }
+  out += "\(indent)    }\n\n\(indent)    enum CodingKeys: String, CodingKey {\n"
+  for field in structure.fields {
+    out += "\(indent)        case \(escapedName(field)) = \"\(field.jsonName)\"\n"
+  }
+  return out + "\(indent)    }\n\(indent)}\n"
 }
 
 private func coding(of structure: Structure) -> String {
@@ -281,12 +293,15 @@ private func client(methods: [Method]) -> String {
     }
     let function = swiftName(lowercasingFirst(method.name))
     let thrown = "async throws(APICallError<Failure>)"
-    switch method {
-    case .get(let name, let output):
+    let name = method.name
+    let output = method.output.name
+    switch method.call {
+    case .get:
       out += "    public func \(function)() \(thrown) -> API.\(output) {\n"
       out += "        try await answer(to: .get(name: \"\(name)\"), of: \"\(name)\")\n    }\n"
-    case .post(let name, let input, let output, _):
-      out += "    public func \(function)(_ input: API.\(input)) \(thrown) -> API.\(output) {\n"
+    case .post(let input, _):
+      out +=
+        "    public func \(function)(_ input: API.\(input.name)) \(thrown) -> API.\(output) {\n"
       out +=
         "        try await answer(to: .post(name: \"\(name)\", body: try body(input, of: \"\(name)\")), of: \"\(name)\")\n    }\n"
     }
