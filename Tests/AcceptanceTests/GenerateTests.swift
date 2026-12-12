@@ -17,9 +17,9 @@ private func withKotlin() -> Config {
     server: nil)
 }
 
-/// The file of a method whose Input holds each root in a list: the API reaches the roots and what they hold.
-private func reaching(_ roots: [String]) -> [String: String] {
-  let fields = roots.enumerated().map { "var r\($0): [\($1)]" }.joined(separator: "; ")
+/// The file of a method whose Input holds each struct named in a list: the API reaches them and what they hold.
+private func reaching(_ held: [String]) -> [String: String] {
+  let fields = held.enumerated().map { "var r\($0): [\($1)]" }.joined(separator: "; ")
   return ["ZZReach.swift": "enum Reach: SignedOut { struct Input { \(fields) }; struct Output {} }"]
 }
 
@@ -57,9 +57,9 @@ private func refusal(of config: Config, schema: [String: String] = [:]) -> Strin
   }
 }
 
-private func kotlin(roots: [String], _ schema: [String: String]) -> String {
+private func kotlin(held: [String], _ schema: [String: String]) -> String {
   do {
-    let sources = schema.merging(reaching(roots)) { written, _ in written }
+    let sources = schema.merging(reaching(held)) { written, _ in written }
     return try generate(withKotlin(), schema: sources)[kotlinFile] ?? "no Kotlin file"
   } catch {
     return "\(error)"
@@ -177,19 +177,19 @@ struct GenerateTests {
 
   @Test func anAPIWithNoTimeHoldsNoneOfTheCodeThatReadsOne() throws {
     let schema = [
-      "A.swift": "struct ErrorBody { var code: String; var message: String }\nstruct Extra {}"
+      "A.swift": "struct Label { var code: String; var message: String }\nstruct Extra {}"
     ]
-    let written = kotlin(roots: ["ErrorBody", "Extra"], schema)
+    let written = kotlin(held: ["Label", "Extra"], schema)
     for timeCode in ["ApiTimeSerializer", "Instant", "JsonDecoder", "descriptors"] {
       #expect(!written.contains(timeCode), "\(timeCode)")
     }
     #expect(
-      fields(of: "ErrorBody", in: written)
+      fields(of: "Label", in: written)
         == "    @SerialName(\"code\") val code: String = \"\",\n    @SerialName(\"message\") val message: String = \"\",\n"
     )
     #expect(written.contains("@Serializable data object Extra\n"))
     let config = withKotlin()
-    let sources = schema.merging(reaching(["ErrorBody", "Extra"])) { written, _ in written }
+    let sources = schema.merging(reaching(["Label", "Extra"])) { written, _ in written }
     let swift = try #require(try generate(config, schema: sources)[config.swiftFile])
     for timeCode in ["func time(forKey", "encode(time:", "encode(to encoder", "Date"] {
       #expect(!swift.contains(timeCode), "\(timeCode)")
@@ -203,11 +203,11 @@ struct GenerateTests {
           @SerialName("in") val `in`: String = "",
 
       """
-    #expect(fields(of: "Card", in: kotlin(roots: ["Card"], ["A.swift": source])) == want)
+    #expect(fields(of: "Card", in: kotlin(held: ["Card"], ["A.swift": source])) == want)
   }
 
   @Test func anOptionalOfAnOptionalIsOneNullableInKotlin() {
-    let written = kotlin(roots: ["A"], ["A.swift": "struct A { var a: String??; var b: [Int??] }"])
+    let written = kotlin(held: ["A"], ["A.swift": "struct A { var a: String??; var b: [Int??] }"])
     let want = """
           @SerialName("a") val a: String? = null,
           @SerialName("b") val b: List<Long?> = emptyList(),
@@ -243,7 +243,7 @@ struct GenerateTests {
       "Wire/Deep/B.swift":
         "enum Scope { struct Inner { var object: String\n enum CodingKeys: String, CodingKey { case object = \"the_object\" } } }",
     ]
-    let written = kotlin(roots: ["Outer"], sources)
+    let written = kotlin(held: ["Outer"], sources)
     #expect(
       fields(of: "Inner", in: written)
         == "    @SerialName(\"the_object\") val `object`: String = \"\",\n")
@@ -255,7 +255,7 @@ struct GenerateTests {
   @Test func aStructDeclaredTwiceIsRefusedAndSoIsOneNoMethodReaches() {
     #expect(
       kotlin(
-        roots: ["A"],
+        held: ["A"],
         [
           "Wire/A.swift": "struct A { var b: String }",
           "Wire/B.swift": "\nenum Scope { struct A {} }",
@@ -264,11 +264,11 @@ struct GenerateTests {
         == "OneRPC: \(fixtureFolder)Wire/A.swift:1: A is declared here and at \(fixtureFolder)Wire/B.swift:2; the apps name each type once"
     )
     #expect(
-      kotlin(roots: ["A"], ["Wire/A.swift": "struct A { var b: String }\nstruct Helper {}"])
+      kotlin(held: ["A"], ["Wire/A.swift": "struct A { var b: String }\nstruct Helper {}"])
         == "OneRPC: \(fixtureFolder)Wire/A.swift:2: Helper is declared and no method reaches it; hold it in a field of a method's Input or Output, or take it out"
     )
     #expect(
-      kotlin(roots: ["A"], ["Wire/A.swift": "struct A {}\n\nfunc f() { struct Local {} }"])
+      kotlin(held: ["A"], ["Wire/A.swift": "struct A {}\n\nfunc f() { struct Local {} }"])
         == "OneRPC: \(fixtureFolder)Wire/A.swift:3: Local is declared and no method reaches it; hold it in a field of a method's Input or Output, or take it out"
     )
   }
@@ -633,7 +633,7 @@ struct GenerateTests {
     ),
   ])
   func generateRefusesWhatTheAppsCannotRead(source: String, want: String) {
-    #expect(kotlin(roots: ["A"], ["Wire/A.swift": source]) == want)
+    #expect(kotlin(held: ["A"], ["Wire/A.swift": source]) == want)
   }
 
   @Test func aFieldNamedAsASwiftKeywordHasBackticksWhereSwiftNeedsThem() throws {
@@ -1117,7 +1117,7 @@ struct GenerateTests {
   }
 
   @Test func aFolderNamedAsASwiftFileIsReadForTheFilesUnderIt() {
-    let written = kotlin(roots: ["A"], ["Wire.swift/A.swift": "struct A { var a: String }"])
+    let written = kotlin(held: ["A"], ["Wire.swift/A.swift": "struct A { var a: String }"])
     #expect(fields(of: "A", in: written) == "    @SerialName(\"a\") val a: String = \"\",\n")
   }
 

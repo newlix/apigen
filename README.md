@@ -174,12 +174,12 @@ proxy's 502) is `.refused` with no field set, told apart by its status.
 
 ## Server
 
-The server's file holds two protocols, each with one function per method: `APISignedOutHandler`, and
-`APISignedInHandler`, whose functions also take who calls, a type the server chooses as `Identity`. A function throws
-`Failure`, the one error type the server chooses for both protocols and for `identity`. It is an `APIFailure`: it
-gives the `status` and the `body`, the schema's error body, of the response it is answered as, and the body of a
-request `apiResponse` answers itself. An API with no method of one kind has no protocol of that kind. The file imports
-Foundation and `apiModule` alone.
+The server's file holds `apiResponse`, `APIFailure`, `APIUnanswered` and the handler protocols, which are two, each
+with one function per method: `APISignedOutHandler`, and `APISignedInHandler`, whose functions also take who calls, a
+type the server chooses as `Identity`. A function throws `Failure`, the one error type the server chooses for both
+protocols and for `identity`. It is an `APIFailure`: it gives the `status` and the `body`, the schema's error body, of
+the response it is answered as, and the body of a request `apiResponse` answers itself. An API with no method of one
+kind has no protocol of that kind. The file imports Foundation and `apiModule` alone.
 
 ```swift
 enum Refused: APIFailure {
@@ -217,8 +217,8 @@ struct SignedIn: APISignedInHandler {
 `apiResponse` answers one request: the server gives it `.post(name:body:)` or `.get(name:)`, the name being the
 path after `API.pathPrefix` and the body the bytes the server read and bounded, its handlers, and `identity`, which
 reads who calls from the request and throws when nobody is signed in. It calls `identity` for a signed-in method
-alone, before it reads the input. It runs on the caller's actor, so `identity` may read what that actor holds, and
-starts no task of its own.
+alone, before it reads the input. It starts no task of its own, and when the API has a signed-in method it runs on the
+caller's actor, so `identity` may read what that actor holds.
 
 ```swift
 let answer = await apiResponse(
@@ -242,7 +242,8 @@ JSON name of another spelling is a case's raw value in `CodingKeys`), and the ty
 the methods, found by its own name, which begins with a capital letter, wherever it is declared. A schema struct holds fields, a `CodingKeys` enum and nested structs, nothing else,
 and its `CodingKeys` holds cases alone, one for each field.
 
-What `generate`, `write` and `staleFiles` cannot write they refuse by throwing a `Refusal`. One about a declaration
+What `generate`, `write` and `staleFiles` cannot write they refuse by throwing a `Refusal`; a file that
+cannot be read or written throws Foundation's own error. A `Refusal` about a declaration
 of the schema opens with its file and line and names the type, the field and the way to write it; one about the
 `Config` names its value:
 
@@ -259,9 +260,10 @@ A time is a field of type `Date?`, the one form for it: `Date`, `[Date]`, `Date?
 On the wire it is the whole number of milliseconds since 1970 in UTC, `1796976000123`, which JavaScript's
 `Date.getTime()` gives and `new Date(ms)` takes; no time is no key as Swift writes it and `null` as Kotlin does, and
 both read either. The apps hold a Swift `Date?` and a Kotlin `kotlin.time.Instant?`, `nil` and `null` for no time or a
-missing key; the generated code reads and writes the number itself, whatever date strategy the app's `JSONDecoder`
-has. A time the app made is written as the nearest millisecond by both: a Swift `Date` holds seconds as a `Double`,
-a hair under some whole milliseconds, so dropping what is finer would write the millisecond before.
+missing key; the generated types read and write the number themselves, so the client's and the server's coders need
+no date strategy, and a coder of the app's own (a cache on disk) reads and writes the same whatever its date strategy.
+A time the app made is written as the nearest millisecond by both: a Swift `Date` holds seconds as a `Double`, a hair
+under some whole milliseconds, so dropping what is finer would write the millisecond before.
 
 ## Tests
 
@@ -279,12 +281,12 @@ what a failing test wanted and got:
 - Swift: `swift test` in `integration/swift`, on Linux and on the Mac given. The wire tests: every type decodes
   its sample and encodes it back digit for digit, reads a missing, null or unknown key as its zero values, is built by
   its memberwise init with no argument and with one (an `Int`) as distinct dictionary keys, and writes a time the app
-  made to the millisecond and refuses a text where a time goes. The client tests: a function sends its verb, its
-  path and its input's JSON, reads its output, and throws each case of `APICallError`. The server tests:
+  made as the nearest millisecond and refuses a text where a time goes. The client tests: a function sends its verb,
+  its path and its input's JSON, reads its output, and throws each case of `APICallError`. The server tests:
   `apiResponse` answers each kind of method from its handler, writes the same bytes each time, answers each failure
   and each unanswered request with its status and error body, and answers each client function given it as the
   transport;
-- unhandled method: on Linux, the tests' handlers without one method's function, and their failure without its body
+- missing conformance: on Linux, the tests' handlers without one method's function, and their failure without its body
   of an unanswered request, do not compile;
 - Kotlin: `./gradlew test` in `integration/kotlin`, the same wire tests and client tests.
 

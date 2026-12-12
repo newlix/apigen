@@ -21,7 +21,7 @@ struct ConfigTests {
     }
   }
 
-  @Test func aNameIsALetterThenLettersDigitsAndUnderscores() throws {
+  @Test func aKotlinPackageNameIsALetterThenLettersDigitsAndUnderscores() throws {
     var config = config()
     config.kotlin?.package = "app.my_api2"
     _ = try checked(config)

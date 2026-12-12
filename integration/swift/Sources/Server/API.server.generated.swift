@@ -8,7 +8,7 @@ import App
 
 /// The methods a caller has before it signs in.
 public protocol APISignedOutHandler: Sendable {
-    /// What a method throws, the one type the server answers an error from.
+    /// What a method throws: an APIFailure, answered as its status and body.
     associatedtype Failure: APIFailure
 
     func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output
@@ -20,7 +20,7 @@ public protocol APISignedOutHandler: Sendable {
 public protocol APISignedInHandler: Sendable {
     /// Who calls, as the server knows them.
     associatedtype Identity: Sendable
-    /// What a method throws, the one type the server answers an error from.
+    /// What a method throws: an APIFailure, answered as its status and body.
     associatedtype Failure: APIFailure
 
     func putNote(_ input: API.PutNote.Input, as identity: Identity) async throws(Failure) -> API.PutNote.Output
@@ -58,8 +58,9 @@ public protocol APIFailure: Error {
 }
 
 /// The answer to one request, whatever comes of it: 200 and the JSON of the method's output, its keys sorted,
-/// from the handler the request names, or the status and the JSON of the body of what was thrown. identity is
-/// called for a signed-in method alone, before its input is read.
+/// from the handler the request names; the status and the JSON of the body of what was thrown; or, for a request
+/// it answers itself, an APIUnanswered's status and the JSON of Failure.body(of:). identity is called for a
+/// signed-in method alone, before its input is read.
 public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandler>(
     to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws(SignedIn.Failure) -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
 ) async -> APIResponse where SignedOut.Failure == SignedIn.Failure {
@@ -68,24 +69,24 @@ public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHan
         switch request {
         case .post(name: "PutNote", let body):
             let caller: SignedIn.Identity
-            do { caller = try await identity() } catch { throw .handler(error) }
+            do { caller = try await identity() } catch { throw .failure(error) }
             let input: API.PutNote.Input = try Failed.input(body, of: "PutNote")
             let output: API.PutNote.Output
-            do { output = try await signedIn.putNote(input, as: caller) } catch { throw .handler(error) }
+            do { output = try await signedIn.putNote(input, as: caller) } catch { throw .failure(error) }
             return APIResponse(status: 200, body: try Failed.output(output, of: "PutNote"))
         case .post(name: "PutDraft", let body):
             let input: API.PutDraft.Input = try Failed.input(body, of: "PutDraft")
             let output: API.PutDraft.Output
-            do { output = try await signedOut.putDraft(input) } catch { throw .handler(error) }
+            do { output = try await signedOut.putDraft(input) } catch { throw .failure(error) }
             return APIResponse(status: 200, body: try Failed.output(output, of: "PutDraft"))
         case .get(name: "ListShelves"):
             let output: API.ListShelves.Output
-            do { output = try await signedOut.listShelves() } catch { throw .handler(error) }
+            do { output = try await signedOut.listShelves() } catch { throw .failure(error) }
             return APIResponse(status: 200, body: try Failed.output(output, of: "ListShelves"))
         case .post(name: "Ping", let body):
             let input: API.Ping.Input = try Failed.input(body, of: "Ping")
             let output: API.Ping.Output
-            do { output = try await signedOut.ping(input) } catch { throw .handler(error) }
+            do { output = try await signedOut.ping(input) } catch { throw .failure(error) }
             return APIResponse(status: 200, body: try Failed.output(output, of: "Ping"))
         case .get(name: "PutNote"):
             throw .unanswered(.wrongVerb(method: "PutNote", allowed: .post))
@@ -105,7 +106,7 @@ public func apiResponse<SignedOut: APISignedOutHandler, SignedIn: APISignedInHan
 
 private enum APIAnswerError<Failure: APIFailure>: Error {
     case unanswered(APIUnanswered)
-    case handler(Failure)
+    case failure(Failure)
 
     var response: APIResponse {
         let status: Int
@@ -114,7 +115,7 @@ private enum APIAnswerError<Failure: APIFailure>: Error {
         case .unanswered(let unanswered):
             status = unanswered.status
             body = Failure.body(of: unanswered)
-        case .handler(let failure):
+        case .failure(let failure):
             status = failure.status == 200 ? 500 : failure.status
             body = failure.body
         }

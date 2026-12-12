@@ -101,7 +101,7 @@ class ApiWireTest {
    * fraction are refused, not read as none.
    */
   @Test
-  fun aTimeIsWrittenToTheMillisecondAndATextIsRefused() {
+  fun aTimeIsWrittenAsTheNearestMillisecondAndATextIsRefused() {
     val made = Note(due = Instant.fromEpochSeconds(1796976000L, 123_400_000))
     val written = ApiJson.encodeToJsonElement(Note.serializer(), made).jsonObject
     assertEquals(JsonPrimitive(1796976000123L), written["due"])

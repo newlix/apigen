@@ -59,7 +59,7 @@ PATH=$HOME/.local/share/swiftly/bin:$PATH
 if ! command -v swift >/dev/null; then
   result generated not-run "no swift here"
   result "swift (Linux)" not-run "no swift here"
-  result "swift (unhandled method)" not-run "no swift here"
+  result "swift (missing conformance)" not-run "no swift here"
 else
   if (cd "$root" && env -u ONERPC_UPDATE swift test --filter theIntegrationProjectsHoldWhatTheModuleWritesNow) >"$work/generated.out" 2>&1 &&
     grep -Eq 'Test run with 1 test in .* passed' "$work/generated.out"; then
@@ -71,23 +71,23 @@ else
   if mkdir "$work/linux" && copy swift | tar -C "$work/linux" -xf -; then
     (cd "$work/linux/integration/swift" && env -u ONERPC_UPDATE swift test) >"$work/linux.out" 2>&1
     swift_result "swift (Linux)" "$work/linux.out"
-    # in the copy just built, each of the tests' handlers loses one method's function
+    # in the copy just built, each of the tests' handlers loses one method's function and their failure its body(of:)
     sed -i -e 's/^  func putDraft(/  func putDraftOfAnotherName(/' -e 's/^  func putNote(/  func putNoteOfAnotherName(/' \
       -e 's/^  static func body(of unanswered/  static func bodyOfAnotherName(of unanswered/' \
       "$work/linux/integration/swift/$server_tests_file"
     if (cd "$work/linux/integration/swift" && swift build --build-tests) >"$work/unhandled.out" 2>&1; then
-      result "swift (unhandled method)" failed "handlers with no function for a method, and a failure with no body(of:), compiled"
+      result "swift (missing conformance)" failed "handlers with no function for a method, and a failure with no body(of:), compiled"
     elif grep -q "does not conform to protocol 'APISignedOutHandler'" "$work/unhandled.out" &&
       grep -q "does not conform to protocol 'APISignedInHandler'" "$work/unhandled.out" &&
       grep -q "does not conform to protocol 'APIFailure'" "$work/unhandled.out"; then
-      result "swift (unhandled method)" passed "a handler with no function for a method, or a failure with no body for an unanswered request, does not compile"
+      result "swift (missing conformance)" passed "a handler with no function for a method, or a failure with no body for an unanswered request, does not compile"
     else
       swift_why "$work/unhandled.out"
-      result "swift (unhandled method)" failed "the build failed, and not with all three of: APISignedOutHandler, APISignedInHandler and APIFailure not conformed to"
+      result "swift (missing conformance)" failed "the build failed, and not with all three of: APISignedOutHandler, APISignedInHandler and APIFailure not conformed to"
     fi
   else
     result "swift (Linux)" failed "integration/swift could not be copied"
-    result "swift (unhandled method)" not-run "integration/swift could not be copied"
+    result "swift (missing conformance)" not-run "integration/swift could not be copied"
   fi
 fi
 

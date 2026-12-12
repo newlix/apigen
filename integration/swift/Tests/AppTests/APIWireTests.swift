@@ -93,10 +93,11 @@ struct APIWireTests {
     }
 
     /// A time the app made, finer than a millisecond, is written as the
-    /// nearest millisecond since 1970 and read back as that millisecond, by coders
-    /// whose date strategy is another; no time writes no key, and a text or
-    /// a time that is no number is refused, not read or written as none.
-    @Test func aTimeIsWrittenToTheMillisecondAndATextIsRefused() throws {
+    /// nearest millisecond since 1970 and read back as that millisecond, by a coder
+    /// of the app's own (a cache on disk), whatever its date strategy; no time
+    /// writes no key, and a text or a time that is no number is refused, not
+    /// read or written as none.
+    @Test func aTimeIsWrittenAsTheNearestMillisecondAndATextIsRefused() throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let decoder = JSONDecoder()

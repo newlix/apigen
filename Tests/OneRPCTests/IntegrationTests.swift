@@ -244,11 +244,9 @@ struct IntegrationTests {
     #expect(hasSignedOut, "no integration method is a signed-out post")
     #expect(hasSignedIn, "no integration method is a signed-in post")
     #expect(takesNothing, "no integration method takes an Input with no fields")
-    let found = try integrationSchema()
-    let heldByAField = Set(found.structures.flatMap(\.fields).compactMap(\.type.structure))
     #expect(
-      found.shared.contains { !heldByAField.contains($0.name) },
-      "no integration struct is the error body, which no field holds")
+      try integrationSchema().errorBody == "ErrorBody",
+      "the integration schema's error body is not the struct named ErrorBody")
   }
 
   @Test func theAppsTestsHoldTheirJudgments() throws {

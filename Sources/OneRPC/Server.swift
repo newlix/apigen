@@ -10,7 +10,7 @@ func serverText(
     let handled = { (output: String, call: String) in
       """
                   let output: API.\(output)
-                  do { output = try await \(call) } catch { throw .handler(error) }
+                  do { output = try await \(call) } catch { throw .failure(error) }
                   return APIResponse(status: 200, body: try Failed.output(output, of: "\(method.name)"))
 
       """
@@ -39,7 +39,7 @@ func serverText(
           "    func \(function)(_ input: API.\(input), as identity: Identity) async throws(Failure) -> API.\(output)\n"
         answers += "            let caller: SignedIn.Identity\n"
         answers +=
-          "            do { caller = try await identity() } catch { throw .handler(error) }\n"
+          "            do { caller = try await identity() } catch { throw .failure(error) }\n"
         answers += read + handled(output, "signedIn.\(function)(input, as: caller)")
       }
       wrongVerbs += "        case .get(name: \"\(name)\"):\n"
@@ -61,7 +61,7 @@ func serverText(
     out += """
       /// The methods a caller has before it signs in.
       public protocol APISignedOutHandler: Sendable {
-          /// What a method throws, the one type the server answers an error from.
+          /// What a method throws: an APIFailure, answered as its status and body.
           associatedtype Failure: APIFailure
 
       \(signedOut)}
@@ -77,7 +77,7 @@ func serverText(
       public protocol APISignedInHandler: Sendable {
           /// Who calls, as the server knows them.
           associatedtype Identity: Sendable
-          /// What a method throws, the one type the server answers an error from.
+          /// What a method throws: an APIFailure, answered as its status and body.
           associatedtype Failure: APIFailure
 
       \(signedIn)}
@@ -127,7 +127,8 @@ func serverText(
     }
 
     /// The answer to one request, whatever comes of it: 200 and the JSON of the method's output, its keys sorted,
-    /// from the handler the request names, or the status and the JSON of the body of what was thrown.\(signedIn.isEmpty ? "" : " identity is\n/// called for a signed-in method alone, before its input is read.")
+    /// from the handler the request names; the status and the JSON of the body of what was thrown; or, for a request
+    /// it answers itself, an APIUnanswered's status and the JSON of Failure.body(of:).\(signedIn.isEmpty ? "" : " identity is called for a\n/// signed-in method alone, before its input is read.")
     public func apiResponse<\(generics.joined(separator: ", "))>(
         to request: APIRequest, \(handlers.joined(separator: ", "))
     ) async -> APIResponse\(oneFailure) {
@@ -144,7 +145,7 @@ func serverText(
 
     private enum APIAnswerError<Failure: APIFailure>: Error {
         case unanswered(APIUnanswered)
-        case handler(Failure)
+        case failure(Failure)
 
         var response: APIResponse {
             let status: Int
@@ -153,7 +154,7 @@ func serverText(
             case .unanswered(let unanswered):
                 status = unanswered.status
                 body = Failure.body(of: unanswered)
-            case .handler(let failure):
+            case .failure(let failure):
                 status = failure.status == 200 ? 500 : failure.status
                 body = failure.body
             }

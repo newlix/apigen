@@ -86,7 +86,7 @@ struct WritersTests {
       "import NotesAPI\n",
       """
       public protocol APISignedOutHandler: Sendable {
-          /// What a method throws, the one type the server answers an error from.
+          /// What a method throws: an APIFailure, answered as its status and body.
           associatedtype Failure: APIFailure
 
           func signIn(_ input: API.SignIn.Input) async throws(Failure) -> API.SignIn.Output
