@@ -160,8 +160,9 @@ import Testing
   (`app.api`); the file is `Api.generated.kt` under the package's folders,
   `android/app/src/main/java/app/api/Api.generated.kt`. `kotlin: nil` writes no Kotlin file.
 - `server`: `Server(folder:apiModule:)`, the folder `API.server.generated.swift`, the server's handlers, is written
-  to, and the module that compiles `API.generated.swift`, which it imports. The folder is another than `swiftFolder`,
-  a target the apps do not compile. `server: nil` writes no server file.
+  to, and the module that compiles `API.generated.swift`, which it imports. The folder is outside `swiftFolder`, and
+  `swiftFolder` outside it: a target the apps do not compile, and a target compiles its subfolders.
+  `server: nil` writes no server file.
 - Each folder is relative to the root given and ends in `/`; it may leave root (`../android/`). `swiftFolder` and
   `server.folder` are outside `schemaFolder`. The files' names are fixed, so tools and agents can tell a generated
   file by its name, and generating overwrites no other file.

@@ -166,7 +166,7 @@ struct IntegrationTests {
 
   @Test func everyTypesSampleSetsEachFieldToAValueOfItsOwn() throws {
     let wire = try fixture()
-    #expect(wire.structures.count == 11)
+    #expect(wire.structures.count == 12)
     for structure in wire.structures {
       let sample = try wire.sample(of: structure)
       guard case .object(let fields) = sample else {
@@ -331,7 +331,7 @@ struct IntegrationTests {
       note.replacing(")", with: ", due: Date(timeIntervalSince1970: \(seconds)))")
     }
     for line in [
-      "try #expect(samples().count == 11)",
+      "try #expect(samples().count == 12)",
       #"== [API.PutNote.Input(note: \#(note), shelf: "")], "PutNote.Input from \(json)")"#,
       #"== [API.Extra()], "Extra from \(json)")"#,
       "#expect(\(note).due == nil)",
@@ -354,7 +354,7 @@ struct IntegrationTests {
     }
     #expect(!swift.contains("@testable"))
     for line in [
-      "assertEquals(11, samples.size)",
+      "assertEquals(12, samples.size)",
       #"File("../../integration/wire.json")"#,
       #"assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))"#,
       #"assertEquals("ErrorBody from $json", ErrorBody(code = "", message = "", retryAfter = 0.0), decoded(ErrorBody.serializer(), json))"#,

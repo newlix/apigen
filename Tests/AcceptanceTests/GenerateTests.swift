@@ -1110,6 +1110,35 @@ struct GenerateTests {
     )
   }
 
+  @Test(arguments: ["ios/App/Server/", "ios/App/./Generated/Server/", "ios/Other/../App/Server/"])
+  func aServerFolderInsideTheSwiftFolderIsRefused(folder: String) {
+    var config = withKotlin()
+    config.server = Server(folder: folder, apiModule: "NotesAPI")
+    #expect(
+      refusal(of: config)
+        == "OneRPC: server.folder \"\(folder)\" is inside swiftFolder \"ios/App/\", which the apps compile with its subfolders; write the folder of a server's module that imports NotesAPI"
+    )
+  }
+
+  @Test(arguments: ["ios/", "./", "ios/App/../"])
+  func aSwiftFolderInsideTheServerFolderIsRefused(folder: String) {
+    var config = withKotlin()
+    config.server = Server(folder: folder, apiModule: "NotesAPI")
+    #expect(
+      refusal(of: config)
+        == "OneRPC: swiftFolder \"ios/App/\" is inside server.folder \"\(folder)\", whose module would compile API.generated.swift a second time; write the folder of the module NotesAPI, which the server and the apps compile"
+    )
+  }
+
+  @Test(arguments: ["ios/AppServer/", "ios/Server/", "ios/App/../Server/"])
+  func aServerFolderBesideTheSwiftFolderIsTaken(folder: String) throws {
+    var config = withKotlin()
+    config.server = Server(folder: folder, apiModule: "NotesAPI")
+    let schema = ["A.swift": "enum PutNote: SignedIn \(heldTypes)"]
+    let files = try generate(config, schema: schema)
+    #expect(files.keys.contains(folder + "API.server.generated.swift"))
+  }
+
   @Test func aSchemaFolderOfDotDotAloneHoldsAFolderThatLeavesRootByAsManyDotDot() {
     var config = withKotlin()
     config.schemaFolder = "../"

@@ -8,6 +8,11 @@
     "retryAfter": 4.333333333333333
   },
   "Extra": {},
+  "Is.Input": {
+    "class": "Is.Input.class",
+    "default": "Is.Input.default",
+    "val": "Is.Input.val"
+  },
   "ListShelves.Output": {
     "last_marker": {},
     "marker": {},

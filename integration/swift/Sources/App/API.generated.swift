@@ -258,6 +258,30 @@ public enum API {
         }
     }
 
+    public enum Is {
+        public struct Input: Codable, Hashable, Sendable {
+            public var `default`: String
+            public var val: String
+            public var `class`: String
+
+            public init(
+                `default`: String,
+                val: String,
+                `class`: String
+            ) {
+                self.`default` = `default`
+                self.val = val
+                self.`class` = `class`
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case `default` = "default"
+                case val = "val"
+                case `class` = "class"
+            }
+        }
+    }
+
     public enum DropNote {
         public struct Input: Codable, Hashable, Sendable {
             public var id: String
@@ -436,6 +460,17 @@ extension API.ListShelves.Output {
     }
 }
 
+extension API.Is.Input {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            default: c.decodeIfPresent(String.self, forKey: .`default`) ?? "",
+            val: c.decodeIfPresent(String.self, forKey: .val) ?? "",
+            class: c.decodeIfPresent(String.self, forKey: .`class`) ?? ""
+        )
+    }
+}
+
 extension API.DropNote.Input {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -559,6 +594,10 @@ extension APITransport {
 
     public func ping() async throws(APICallError<Failure>) {
         let _: APINothing = try await answer(to: .post(name: "Ping", body: Data("{}".utf8)), of: "Ping")
+    }
+
+    public func `is`(_ input: API.Is.Input) async throws(APICallError<Failure>) {
+        let _: APINothing = try await answer(to: .post(name: "Is", body: try body(input, of: "Is")), of: "Is")
     }
 
     public func dropNote(_ input: API.DropNote.Input) async throws(APICallError<Failure>) {

@@ -78,6 +78,18 @@ enum Ping: SignedOut {
   struct Output {}
 }
 
+/// Its function is named by a word Swift and Kotlin reserve; of its fields, Swift alone reserves the first's name,
+/// Kotlin alone the second's, and both the third's.
+enum Is: SignedOut {
+  struct Input {
+    var `default`: String
+    var val: String
+    var `class`: String
+  }
+
+  struct Output {}
+}
+
 enum DropNote: SignedIn {
   struct Input {
     var id: String

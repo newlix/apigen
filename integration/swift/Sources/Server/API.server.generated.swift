@@ -14,6 +14,7 @@ public protocol APISignedOutHandler: Sendable {
     func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output
     func listShelves() async throws(Failure) -> API.ListShelves.Output
     func ping() async throws(Failure)
+    func `is`(_ input: API.Is.Input) async throws(Failure)
 }
 
 /// The methods of a signed-in caller, each given who calls.
@@ -115,6 +116,11 @@ public func apiAnswer<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandl
             do { try await signedOut.ping() } catch { throw .failed(method: "Ping", error) }
             let response = APIResponse(status: 200, body: Data("{}".utf8))
             return APIAnswer(response: response, outcome: .output(method: "Ping"), unwritableErrorBody: nil)
+        case .post(name: "Is", let body):
+            let input: API.Is.Input = try Failed.input(body, of: "Is")
+            do { try await signedOut.`is`(input) } catch { throw .failed(method: "Is", error) }
+            let response = APIResponse(status: 200, body: Data("{}".utf8))
+            return APIAnswer(response: response, outcome: .output(method: "Is"), unwritableErrorBody: nil)
         case .post(name: "DropNote", let body):
             let caller: SignedIn.Identity
             do { caller = try await identity() } catch { throw .failed(method: "DropNote", error) }
@@ -138,6 +144,8 @@ public func apiAnswer<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandl
             throw .unanswered(.wrongVerb(method: "ListShelves", allowed: .get))
         case .get(name: "Ping"):
             throw .unanswered(.wrongVerb(method: "Ping", allowed: .post))
+        case .get(name: "Is"):
+            throw .unanswered(.wrongVerb(method: "Is", allowed: .post))
         case .get(name: "DropNote"):
             throw .unanswered(.wrongVerb(method: "DropNote", allowed: .post))
         case .get(name: "WhoAmI"):

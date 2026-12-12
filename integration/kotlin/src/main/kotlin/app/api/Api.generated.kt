@@ -126,6 +126,15 @@ object ListShelves {
   )
 }
 
+object Is {
+  @Serializable
+  data class Input(
+      @SerialName("default") val default: String = "",
+      @SerialName("val") val `val`: String = "",
+      @SerialName("class") val `class`: String = "",
+  )
+}
+
 object DropNote {
   @Serializable
   data class Input(
@@ -238,6 +247,14 @@ suspend fun ApiTransport.ping() {
   answer(
       ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "Ping", "{}"),
       "Ping",
+      ApiNothing.serializer(),
+  )
+}
+
+suspend fun ApiTransport.`is`(input: Is.Input) {
+  answer(
+      ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "Is", body(input, "Is", Is.Input.serializer())),
+      "Is",
       ApiNothing.serializer(),
   )
 }

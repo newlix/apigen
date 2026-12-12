@@ -45,9 +45,10 @@ class ApiWireTest {
     assertEquals("PutDraft.Input", sample("PutDraft.Input"), roundTripped(PutDraft.Input.serializer(), sample("PutDraft.Input")))
     assertEquals("PutDraft.Output", sample("PutDraft.Output"), roundTripped(PutDraft.Output.serializer(), sample("PutDraft.Output")))
     assertEquals("ListShelves.Output", sample("ListShelves.Output"), roundTripped(ListShelves.Output.serializer(), sample("ListShelves.Output")))
+    assertEquals("Is.Input", sample("Is.Input"), roundTripped(Is.Input.serializer(), sample("Is.Input")))
     assertEquals("DropNote.Input", sample("DropNote.Input"), roundTripped(DropNote.Input.serializer(), sample("DropNote.Input")))
     assertEquals("WhoAmI.Output", sample("WhoAmI.Output"), roundTripped(WhoAmI.Output.serializer(), sample("WhoAmI.Output")))
-    assertEquals(11, samples.size)
+    assertEquals(12, samples.size)
   }
 
   /** A key the server dropped or never sent, a null, and a key this build does not know. */
@@ -79,6 +80,9 @@ class ApiWireTest {
     }
     for (json in listOf("{}", "{\"shelves\":null,\"url_path\":null,\"marker\":null,\"last_marker\":null,\"markers\":null}", unknownKey)) {
       assertEquals("ListShelves.Output from $json", ListShelves.Output(shelves = emptyList(), urlPath = "", marker = Extra, lastMarker = null, markers = emptyList()), decoded(ListShelves.Output.serializer(), json))
+    }
+    for (json in listOf("{}", "{\"default\":null,\"val\":null,\"class\":null}", unknownKey)) {
+      assertEquals("Is.Input from $json", Is.Input(default = "", `val` = "", `class` = ""), decoded(Is.Input.serializer(), json))
     }
     for (json in listOf("{}", "{\"id\":null}", unknownKey)) {
       assertEquals("DropNote.Input from $json", DropNote.Input(id = ""), decoded(DropNote.Input.serializer(), json))

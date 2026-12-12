@@ -73,6 +73,8 @@ private struct SignedOut: APISignedOutHandler {
   }
 
   func ping() async throws(Failure) {}
+
+  func `is`(_ input: API.Is.Input) async throws(Failure) {}
 }
 
 private struct SignedIn: APISignedInHandler {
@@ -155,6 +157,7 @@ struct APIServerTests {
     let draft = API.PutDraft.Input(note: note(id: "n1"), weight: 0)
     #expect(try await client.putDraft(draft).shelf.name == "draft of n1")
     try await client.ping()
+    try await client.is(API.Is.Input(default: "d", val: "v", class: "c"))
     try await client.dropNote(API.DropNote.Input(id: "n1"))
     #expect(try await client.whoAmI() == API.WhoAmI.Output(name: "ann"))
     #expect(try await client.listShelves().urlPath == "shelves")
@@ -355,4 +358,6 @@ private struct NoNumber: APISignedOutHandler {
   }
 
   func ping() async throws(Failure) {}
+
+  func `is`(_ input: API.Is.Input) async throws(Failure) {}
 }

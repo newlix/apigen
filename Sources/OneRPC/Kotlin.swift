@@ -18,7 +18,7 @@ private func kotlinType(_ type: Wire) -> String {
   }
 }
 
-func kotlinDefault(_ type: FieldType, emptyStructures: Set<String>) -> String {
+private func kotlinDefault(_ type: FieldType, emptyStructures: Set<String>) -> String {
   switch type {
   case .value(.string): "\"\""
   case .value(.bool): "false"

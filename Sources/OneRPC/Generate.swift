@@ -117,11 +117,25 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
         "server.apiModule \"\(server.apiModule)\" is not a module's name, a letter then letters, digits and _; write the module that compiles \(apiFileName), \"API\""
       )
     }
-    if refused["swiftFolder"] == nil, parts(of: server.folder) == parts(of: config.swiftFolder) {
-      refuse(
-        "server.folder",
-        "server.folder \"\(server.folder)\" is swiftFolder, which the apps compile; write the folder of a server's module that imports \(server.apiModule)"
-      )
+    let (serverParts, swiftParts) = (parts(of: server.folder), parts(of: config.swiftFolder))
+    // a nesting is judged of two folders that are each written whole: "" would hold every folder
+    if refused["swiftFolder"] == nil, refused["server.folder"] == nil {
+      if serverParts == swiftParts {
+        refuse(
+          "server.folder",
+          "server.folder \"\(server.folder)\" is swiftFolder, which the apps compile; write the folder of a server's module that imports \(server.apiModule)"
+        )
+      } else if isInside(serverParts, swiftParts) {
+        refuse(
+          "server.folder",
+          "server.folder \"\(server.folder)\" is inside swiftFolder \"\(config.swiftFolder)\", which the apps compile with its subfolders; write the folder of a server's module that imports \(server.apiModule)"
+        )
+      } else if isInside(swiftParts, serverParts) {
+        refuse(
+          "swiftFolder",
+          "swiftFolder \"\(config.swiftFolder)\" is inside server.folder \"\(server.folder)\", whose module would compile \(apiFileName) a second time; write the folder of the module \(server.apiModule), which the server and the apps compile"
+        )
+      }
     }
   }
   var kotlinFile: (path: String, package: String)?
@@ -140,13 +154,7 @@ func checked(_ config: Config) throws(Refusal) -> CheckedConfig {
   }
   let schemaParts = parts(of: config.schemaFolder)
   for (name, folder, compiledBy) in swiftFolders where refused["schemaFolder"] == nil {
-    let folderParts = parts(of: folder)
-    // a schemaFolder of .. alone holds root, and all that leaves root by no more .. than it has
-    let isInside =
-      schemaParts.allSatisfy { $0 == ".." }
-      ? folderParts.prefix { $0 == ".." }.count <= schemaParts.count
-      : folderParts.starts(with: schemaParts)
-    if isInside {
+    if isInside(parts(of: folder), schemaParts) {
       refuse(
         name,
         "\(name) \"\(folder)\" is inside schemaFolder \"\(config.schemaFolder)\", where its file would be read as schema; write a folder \(compiledBy)"
@@ -209,6 +217,14 @@ private func parts(of path: String) -> [String] {
     }
   }
   return folders
+}
+
+/// Whether the folder of the first parts is the folder of the second or under it. A folder of .. alone holds root,
+/// and all that leaves root by no more .. than it has.
+private func isInside(_ folder: [String], _ outer: [String]) -> Bool {
+  outer.allSatisfy { $0 == ".." }
+    ? folder.prefix { $0 == ".." }.count <= outer.count
+    : folder.starts(with: outer)
 }
 
 public func generate(_ config: Config, root: URL) throws -> [String: String] {
