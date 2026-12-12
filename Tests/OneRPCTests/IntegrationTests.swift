@@ -275,7 +275,7 @@ struct IntegrationTests {
       "        let url = URL(fileURLWithPath: #filePath)\n            "
         + String(repeating: ".deletingLastPathComponent()", count: 5) + "\n",
       "\nimport App\n",
-      ##"#"{"code":null,"message":null}"#"##,
+      ##"#"{"code":null,"message":null,"retryAfter":null}"#"##,
       #"let keys = [API.Note(): "none", API.Note(words: 1): "one"]"#,
       "let made = API.Note(due: Date(timeIntervalSince1970: 1796976000.1234))",
       ##"#expect(String(decoding: written, as: UTF8.self).contains(#""due":1796976000123"#))"##,

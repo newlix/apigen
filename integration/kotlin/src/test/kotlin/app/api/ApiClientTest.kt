@@ -44,14 +44,37 @@ class ApiClientTest {
   }
 
   @Test
-  fun anAnswerOfAnotherStatusThan200IsThrownWithItsStatusAndBody() {
+  fun anAnswerOfAnotherStatusThan200IsThrownWithItsStatusAndTheErrorBody() {
     for (status in listOf(404, 204)) {
       val thrown =
           assertThrows(ApiRefused::class.java) {
             result { transport(status, """{"code":"gone"}""").listShelves() }
           }
       assertEquals("ListShelves", thrown.method)
-      assertEquals(ApiResponse(status, """{"code":"gone"}"""), thrown.response)
+      assertEquals(status, thrown.status)
+      assertEquals(ErrorBody(code = "gone"), thrown.error)
+    }
+  }
+
+  @Test
+  fun anotherStatusWithAJsonObjectThatIsNotTheServersIsRefusedWithNoFieldSet() {
+    val thrown =
+        assertThrows(ApiRefused::class.java) {
+          result { transport(502, """{"error":"bad gateway"}""").listShelves() }
+        }
+    assertEquals(502, thrown.status)
+    assertEquals(ErrorBody(), thrown.error)
+  }
+
+  @Test
+  fun anotherStatusWhoseBodyIsNoJsonObjectIsThrownAsUnreadableWithTheAnswer() {
+    for (body in listOf("a proxy's page", "", "[]", "7", "null", "\"gone\"")) {
+      val thrown =
+          assertThrows(ApiUnreadableAnswer::class.java) {
+            result { transport(502, body).listShelves() }
+          }
+      assertEquals("ListShelves", thrown.method)
+      assertEquals(ApiResponse(502, body), thrown.response)
     }
   }
 
@@ -59,7 +82,7 @@ class ApiClientTest {
   fun a200WithATextWhereATimeGoesIsThrownAsUnreadableWithTheAnswer() {
     val answer = """{"shelf":{"top":{"due":"tomorrow"}}}"""
     val thrown =
-        assertThrows(ApiUnreadableOutput::class.java) {
+        assertThrows(ApiUnreadableAnswer::class.java) {
           result { transport(200, answer).putNote(PutNote.Input()) }
         }
     assertEquals(ApiResponse(200, answer), thrown.response)
@@ -68,7 +91,7 @@ class ApiClientTest {
   @Test
   fun a200WhoseBodyIsNotTheOutputIsThrownAsUnreadableWithTheAnswer() {
     val thrown =
-        assertThrows(ApiUnreadableOutput::class.java) {
+        assertThrows(ApiUnreadableAnswer::class.java) {
           result { transport(200, "a proxy's page").listShelves() }
         }
     assertEquals("ListShelves", thrown.method)

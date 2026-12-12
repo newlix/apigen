@@ -67,7 +67,7 @@ let takenNames: Set<String> = [
   "SerialDescriptor", "PrimitiveSerialDescriptor", "PrimitiveKind", "JsonDecoder", "ApiJson",
   "ApiTimeSerializer", "ApiTransport", "API_PATH_PREFIX", "APIRequest", "APIVerb", "APIResponse",
   "APICallError", "ApiRequest", "ApiResponse", "ApiCallException", "ApiRefused",
-  "ApiUnreadableOutput", "ApiUnwritableInput", "ApiVerb", "IllegalArgumentException", "Exception",
+  "ApiUnreadableAnswer", "ApiUnwritableInput", "ApiVerb", "IllegalArgumentException", "Exception",
   "Throwable", "GET", "POST", "Input", "Output",
 ]
 
@@ -75,6 +75,8 @@ struct Schema {
   /// The structs outside the methods, each after those it holds outside a list.
   var shared: [Structure]
   var methods: [Method]
+  /// The name of the one struct of shared written : Error, the body of a response of another status than 200.
+  var errorBody: String
 
   var structures: [Structure] { shared + methods.flatMap(\.structures) }
 }
@@ -164,6 +166,11 @@ func schema(sources: [(file: String, text: String)], schemaFolder: String) throw
   if let error = errors.first, let declaration = try walk.declaration(named: error.name) {
     try walk.visit(declaration)
   }
+  if let unread = structsInOrder.first(where: {
+    !$0.inherited.isEmpty && !walk.seen.contains($0.name)
+  }) {
+    throw walk.inheritanceRefusal(unread)
+  }
   if let unused = structsInOrder.first(where: { !walk.seen.contains($0.name) }) {
     throw Refusal(
       "\(unused.name) is declared and no method reaches it; hold it in a field of a method's Input or Output, or take it out",
@@ -174,7 +181,17 @@ func schema(sources: [(file: String, text: String)], schemaFolder: String) throw
       "\(cycle.joined(separator: " holds ")) with no list between, and a Swift struct cannot hold itself; hold it in a list",
       file: first.file, line: first.line)
   }
-  return Schema(shared: walk.found, methods: methods)
+  guard let error = errors.first else {
+    throw Refusal(
+      "no error body is declared under \(schemaFolder); what a response of another status than 200 holds is one struct at a file's top level written : Error, struct Refused: Error { var code: String }"
+    )
+  }
+  if error.properties.isEmpty {
+    throw Refusal(
+      "\(error.name) is the error body and has no field; give it one, var code: String, so a body that is no JSON object is not read as it",
+      file: error.file, line: error.line)
+  }
+  return Schema(shared: walk.found, methods: methods, errorBody: error.name)
 }
 
 private func method(
@@ -200,6 +217,11 @@ private func method(
   if let twin = walk.declared[name]?.first {
     throw refusal(
       "\(name) is a method here and a struct at \(twin.file):\(twin.line); the generated files hold both under one name, so give one another name"
+    )
+  }
+  if declared.inherited == ["Error"] {
+    throw refusal(
+      "\(name) is an enum written : Error; the error body is a struct, struct \(name): Error { var code: String }"
     )
   }
   guard declared.inherited.count == 1, let marker = Marker(rawValue: declared.inherited[0]) else {
@@ -364,7 +386,7 @@ private struct Walk {
     return try structure(of: declaration)
   }
 
-  private func inheritanceRefusal(_ declaration: StructDeclaration) -> Refusal {
+  func inheritanceRefusal(_ declaration: StructDeclaration) -> Refusal {
     Refusal(
       "\(declaration.name) is written : \(declaration.inherited.joined(separator: ", ")); a schema struct inherits nothing, and one struct at a file's top level is written : Error, the API's error body",
       file: declaration.file, line: declaration.line)

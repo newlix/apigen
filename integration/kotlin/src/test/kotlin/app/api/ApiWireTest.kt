@@ -61,7 +61,7 @@ class ApiWireTest {
     for (json in listOf("{}", "{}", unknownKey)) {
       assertEquals("Extra from $json", Extra, decoded(Extra.serializer(), json))
     }
-    for (json in listOf("{}", "{\"code\":null,\"message\":null}", unknownKey)) {
+    for (json in listOf("{}", "{\"code\":null,\"message\":null,\"retryAfter\":null}", unknownKey)) {
       assertEquals("ErrorBody from $json", ErrorBody(), decoded(ErrorBody.serializer(), json))
     }
     for (json in listOf("{}", "{\"note\":null,\"shelf\":null}", unknownKey)) {

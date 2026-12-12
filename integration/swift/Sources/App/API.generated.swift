@@ -139,18 +139,22 @@ public enum API {
     public struct ErrorBody: Codable, Hashable, Sendable {
         public var code: String
         public var message: String
+        public var retryAfter: Double
 
         public init(
             code: String = "",
-            message: String = ""
+            message: String = "",
+            retryAfter: Double = 0
         ) {
             self.code = code
             self.message = message
+            self.retryAfter = retryAfter
         }
 
         enum CodingKeys: String, CodingKey {
             case code = "code"
             case message = "message"
+            case retryAfter = "retryAfter"
         }
     }
 
@@ -354,7 +358,8 @@ extension API.ErrorBody {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
             code: c.decodeIfPresent(String.self, forKey: .code) ?? "",
-            message: c.decodeIfPresent(String.self, forKey: .message) ?? ""
+            message: c.decodeIfPresent(String.self, forKey: .message) ?? "",
+            retryAfter: c.decodeIfPresent(Double.self, forKey: .retryAfter) ?? 0
         )
     }
 }
@@ -494,10 +499,10 @@ public enum APICallError<Failure: Error>: Error {
     case unwritableInput(method: String, why: String)
     /// No answer came: what send threw.
     case notSent(method: String, failure: Failure)
-    /// The server answered with another status than 200.
-    case refused(method: String, response: APIResponse)
-    /// The body of a 200 is not the method's output as JSON.
-    case unreadableOutput(method: String, response: APIResponse, why: String)
+    /// The server answered with another status than 200 and the API's error body.
+    case refused(method: String, status: Int, error: API.ErrorBody)
+    /// The body is not JSON of what its status says it holds: a 200's the method's output, another's the error body.
+    case unreadableAnswer(method: String, response: APIResponse, why: String)
 }
 
 extension APICallError: Equatable where Failure: Equatable {}
@@ -524,11 +529,18 @@ private extension APITransport {
     func answer<Output: Decodable & Sendable>(to request: APIRequest, of method: String) async throws(APICallError<Failure>) -> Output {
         let response: APIResponse
         do { response = try await send(request) } catch { throw .notSent(method: method, failure: error) }
-        guard response.status == 200 else { throw .refused(method: method, response: response) }
+        guard response.status == 200 else {
+            let error: API.ErrorBody = try read(response, of: method)
+            throw .refused(method: method, status: response.status, error: error)
+        }
+        return try read(response, of: method)
+    }
+
+    func read<Body: Decodable>(_ response: APIResponse, of method: String) throws(APICallError<Failure>) -> Body {
         do {
-            return try JSONDecoder().decode(Output.self, from: response.body)
+            return try JSONDecoder().decode(Body.self, from: response.body)
         } catch {
-            throw .unreadableOutput(method: method, response: response, why: "\(error)")
+            throw .unreadableAnswer(method: method, response: response, why: "\(error)")
         }
     }
 

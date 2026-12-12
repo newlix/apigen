@@ -59,13 +59,39 @@ struct APIClientTests {
   }
 
   @Test(arguments: [404, 204])
-  func anAnswerOfAnotherStatusThan200IsThrownWithItsStatusAndBody(status: Int) async {
+  func anAnswerOfAnotherStatusThan200IsThrownWithItsStatusAndTheErrorBody(status: Int) async {
     let transport = Transport(status: status, body: #"{"code":"gone"}"#)
-    let answered = APIResponse(status: status, body: Data(#"{"code":"gone"}"#.utf8))
+    let gone = API.ErrorBody(code: "gone")
     await #expect(
-      throws: APICallError<Offline>.refused(method: "ListShelves", response: answered)
+      throws: APICallError<Offline>.refused(method: "ListShelves", status: status, error: gone)
     ) {
       try await transport.listShelves()
+    }
+  }
+
+  @Test func anotherStatusWithAJSONObjectThatIsNotTheServersIsRefusedWithNoFieldSet() async {
+    let transport = Transport(status: 502, body: #"{"error":"bad gateway"}"#)
+    await #expect(
+      throws: APICallError<Offline>.refused(
+        method: "ListShelves", status: 502, error: API.ErrorBody())
+    ) {
+      try await transport.listShelves()
+    }
+  }
+
+  @Test(arguments: ["a proxy's page", "", "[]", "7", "null", #""gone""#])
+  func anotherStatusWhoseBodyIsNoJSONObjectIsThrownAsUnreadableWithTheAnswer(body: String) async {
+    let transport = Transport(status: 502, body: body)
+    let answered = APIResponse(status: 502, body: Data(body.utf8))
+    do {
+      let output = try await transport.listShelves()
+      Issue.record("listShelves read \(output) from a 502")
+    } catch .unreadableAnswer(let method, let response, let why) {
+      #expect(method == "ListShelves")
+      #expect(response == answered)
+      #expect(!why.isEmpty)
+    } catch {
+      Issue.record("listShelves threw \(error), not unreadableAnswer")
     }
   }
 
@@ -75,12 +101,12 @@ struct APIClientTests {
     do {
       let output = try await transport.listShelves()
       Issue.record("listShelves read \(output) from a body that is no JSON")
-    } catch .unreadableOutput(let method, let response, let why) {
+    } catch .unreadableAnswer(let method, let response, let why) {
       #expect(method == "ListShelves")
       #expect(response == answered)
       #expect(!why.isEmpty)
     } catch {
-      Issue.record("listShelves threw \(error), not unreadableOutput")
+      Issue.record("listShelves threw \(error), not unreadableAnswer")
     }
   }
 

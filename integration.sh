@@ -9,9 +9,9 @@ mac=$1
 failed=0
 
 wire_tests=4
-client_tests=6
-kotlin_client_tests=7
-server_tests=11
+client_tests=8
+kotlin_client_tests=9
+server_tests=13
 kotlin_reports=TEST-app.api
 server_tests_file=Tests/ServerTests/APIServerTests.swift
 
@@ -68,15 +68,17 @@ else
     swift_result "swift (Linux)" "$work/linux.out"
     # in the copy just built, each of the tests' handlers loses one method's function
     sed -i -e 's/^  func putDraft(/  func putDraftOfAnotherName(/' -e 's/^  func putNote(/  func putNoteOfAnotherName(/' \
+      -e 's/^  static func body(of unanswered/  static func bodyOfAnotherName(of unanswered/' \
       "$work/linux/integration/swift/$server_tests_file"
     if (cd "$work/linux/integration/swift" && swift build --build-tests) >"$work/unhandled.out" 2>&1; then
-      result "swift (unhandled method)" failed "a handler with no function for a method of the server's file compiled"
+      result "swift (unhandled method)" failed "handlers with no function for a method, and a failure with no body(of:), compiled"
     elif grep -q "does not conform to protocol 'APISignedOutHandler'" "$work/unhandled.out" &&
-      grep -q "does not conform to protocol 'APISignedInHandler'" "$work/unhandled.out"; then
-      result "swift (unhandled method)" passed "a handler with no function for a method does not compile"
+      grep -q "does not conform to protocol 'APISignedInHandler'" "$work/unhandled.out" &&
+      grep -q "does not conform to protocol 'APIFailure'" "$work/unhandled.out"; then
+      result "swift (unhandled method)" passed "a handler with no function for a method, or a failure with no body for an unanswered request, does not compile"
     else
       why "$work/unhandled.out"
-      result "swift (unhandled method)" failed "the build failed, and not for the handler's missing function"
+      result "swift (unhandled method)" failed "the build failed, and not with all three of: APISignedOutHandler, APISignedInHandler and APIFailure not conformed to"
     fi
   else
     result "swift (Linux)" failed "integration/swift could not be copied"

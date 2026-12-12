@@ -50,7 +50,9 @@ struct ErrorBody: Error {
   prefix and `Name`, sent as a POST of its input's JSON.
 - `enum Name: Get` holds `struct Output` alone: it is sent as a GET with no body and called signed out, as a cache in
   front of the server can answer it.
-- A struct outside the methods is one their fields hold, or the one written `: Error`, the body of an error response.
+- A struct outside the methods is one their fields hold, or the one written `: Error`: every schema has exactly one,
+  the body of each response of another status than 200, which a client function throws and a server's failure gives.
+  It has a field at least.
   A struct no method reaches is refused, and so is one that inherits anything else.
 - A method's name begins with a capital letter and is ASCII letters, digits and `_`, as its path is; it is no
   struct's name and no name the generated files use. Its `Input` and `Output` are its own: no field holds them.
@@ -153,17 +155,56 @@ let output = try await HTTP(server: server).putNote(API.PutNote.Input(note: note
 
 `send` reads the request's `verb`, `path` and `body`; its cases, `.get(name:)` and `.post(name:body:)`, are what a
 server gives `apiResponse`. A function throws `APICallError<Failure>`, `Failure` being what `send` throws, each case
-with the method's name: `.notSent` when no answer came, `.refused` for an answer of another status than 200,
-`.unreadableOutput` for a 200 whose body is not the method's output, and `.unwritableInput` for an input JSON cannot
-hold, before anything is sent. In Kotlin a function throws `ApiRefused`, `ApiUnreadableOutput` or
-`ApiUnwritableInput`, each an `ApiCallException`, and what `send` threw as it is.
+with the method's name: `.notSent` when no answer came; `.refused` for an answer of another status than 200, with
+the status and the schema's error body read from it; `.unreadableAnswer` for a body that is not JSON of what its
+status says it holds; and `.unwritableInput` for an input JSON cannot hold, before anything is sent. In Kotlin a
+function throws `ApiRefused`, `ApiUnreadableAnswer` or `ApiUnwritableInput`, each an `ApiCallException`, and what
+`send` threw as it is.
+
+```swift
+do {
+  try await http.putNote(input)
+} catch .refused(_, 409, let error) {
+  show(error.message)
+}
+```
+
+A missing key reads as its zero value in the error body too, so any JSON object another machine answered with (a
+proxy's 502) is `.refused` with no field set, told apart by its status.
 
 ## Server
 
 The server's file holds two protocols, each with one function per method: `APISignedOutHandler`, and
 `APISignedInHandler`, whose functions also take who calls, a type the server chooses as `Identity`. A function throws
-`Failure`, the one error type the server chooses for both protocols and for `identity`. An API with no method of one
-kind has no protocol of that kind. The file imports Foundation and `apiModule` alone.
+`Failure`, the one error type the server chooses for both protocols and for `identity`. It is an `APIFailure`: it
+gives the `status` and the `body`, the schema's error body, of the response it is answered as, and the body of a
+request `apiResponse` answers itself. An API with no method of one kind has no protocol of that kind. The file imports
+Foundation and `apiModule` alone.
+
+```swift
+enum Refused: APIFailure {
+  case notSignedIn
+  case noSuchNote(id: String)
+
+  var status: Int {
+    switch self {
+    case .notSignedIn: 401
+    case .noSuchNote: 404
+    }
+  }
+
+  var body: API.ErrorBody { … }
+
+  static func body(of unanswered: APIUnanswered) -> API.ErrorBody {
+    switch unanswered {
+    case .noSuchMethod: API.ErrorBody(code: "noSuchMethod")
+    case .wrongVerb: API.ErrorBody(code: "wrongVerb")
+    case .unreadableInput: API.ErrorBody(code: "unreadableInput")
+    case .unwritableOutput: API.ErrorBody(code: "serverFault")
+    }
+  }
+}
+```
 
 ```swift
 struct SignedIn: APISignedInHandler {
@@ -176,24 +217,23 @@ struct SignedIn: APISignedInHandler {
 `apiResponse` answers one request: the server gives it `.post(name:body:)` or `.get(name:)`, the name being the
 path after `API.pathPrefix` and the body the bytes the server read and bounded, its handlers, and `identity`, which
 reads who calls from the request and throws when nobody is signed in. It calls `identity` for a signed-in method
-alone, before it reads the input, and returns the output as JSON with its keys sorted, the same bytes each time. It
-runs on the caller's actor, so `identity` may read what that actor holds, and starts no task of its own.
+alone, before it reads the input. It runs on the caller's actor, so `identity` may read what that actor holds, and
+starts no task of its own.
 
 ```swift
-do {
-  let body = try await apiResponse(
-    to: .post(name: name, body: requestBody), signedOut: SignedOut(), signedIn: SignedIn()
-  ) { () async throws(Refused) in try await userID(of: request) }
-} catch {
-  switch error { … }
-}
+let answer = await apiResponse(
+  to: .post(name: name, body: requestBody), signedOut: SignedOut(), signedIn: SignedIn()
+) { () async throws(Refused) in try await userID(of: request) }
 ```
 
-It throws an `APIResponseError<Failure>` and nothing else, so the `catch` is a switch with no cast and no default:
-`.noSuchMethod`, a name that is not a method's letter for letter (a 404); `.wrongVerb`, a get that was posted or a
-post that was got (a 405); `.unreadableInput`, a body that is not the method's input (a 400); `.unwritableOutput`,
-an output JSON cannot hold, a `Double` that is no number (the server's fault); and `.handler(Failure)`, what the
-handler or `identity` threw. The `identity` closure says its type, `() async throws(Refused) in`, even one that throws nothing: the Mac's
+It throws nothing: every request gets an `APIResponse`, the status and body the server sends as they are. A handled
+request is a 200 with the output as JSON, its keys sorted, the same bytes each time. What the handler or `identity`
+threw is its `status` with its `body` as JSON; a 200 is an output's alone, so a failure that gives 200 is answered
+500. A request `apiResponse` answers itself is an `APIUnanswered`, answered with its own status and `Failure.body(of:)`:
+`.noSuchMethod`, a name that is not a method's letter for letter (404); `.wrongVerb`, a get that was posted or a
+post that was got (405); `.unreadableInput`, a body that is not the method's input (400); `.unwritableOutput`, an
+output JSON cannot hold, a `Double` that is no number (500). An error body JSON cannot hold is answered 500 with
+`{}`. The `identity` closure says its type, `() async throws(Refused) in`, even one that throws nothing: the Mac's
 compiler refuses it without.
 
 A field is written `var name: Type`, where the name begins with a small letter and is not `self` or `hashValue` (a
@@ -241,9 +281,11 @@ what a failing test wanted and got:
   its memberwise init with no argument and with one (an `Int`) as distinct dictionary keys, and writes a time the app
   made to the millisecond and refuses a text where a time goes. The client tests: a function sends its verb, its
   path and its input's JSON, reads its output, and throws each case of `APICallError`. The server tests:
-  `apiResponse` answers each kind of method from its handler, writes the same bytes each time, throws each case of
-  `APIResponseError`, and answers each client function given it as the transport;
-- unhandled method: on Linux, the server's file with one more method does not compile with the tests' handlers;
+  `apiResponse` answers each kind of method from its handler, writes the same bytes each time, answers each failure
+  and each unanswered request with its status and error body, and answers each client function given it as the
+  transport;
+- unhandled method: on Linux, the tests' handlers without one method's function, and their failure without its body
+  of an unanswered request, do not compile;
 - Kotlin: `./gradlew test` in `integration/kotlin`, the same wire tests and client tests.
 
 It exits non-zero unless each ran and passed.

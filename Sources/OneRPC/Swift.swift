@@ -82,7 +82,7 @@ func swiftText(_ schema: Schema, pathPrefix: String, schemaFolder: String) -> St
   if structures.contains(where: \.hasTime) {
     out += swiftTimeCoding
   }
-  out += client(methods: schema.methods)
+  out += client(methods: schema.methods, errorBody: schema.errorBody)
   return out
 }
 
@@ -186,7 +186,8 @@ func swiftName(_ name: String) -> String {
   Parser.parse(source: "func \(name)() {}").hasError ? "`\(name)`" : name
 }
 
-private let clientTypes = #"""
+private func clientTypes(errorBody: String) -> String {
+  #"""
   /// One request of the API: name is its method's, the path after API.pathPrefix.
   public enum APIRequest: Hashable, Sendable {
       case get(name: String)
@@ -245,30 +246,40 @@ private let clientTypes = #"""
       case unwritableInput(method: String, why: String)
       /// No answer came: what send threw.
       case notSent(method: String, failure: Failure)
-      /// The server answered with another status than 200.
-      case refused(method: String, response: APIResponse)
-      /// The body of a 200 is not the method's output as JSON.
-      case unreadableOutput(method: String, response: APIResponse, why: String)
+      /// The server answered with another status than 200 and the API's error body.
+      case refused(method: String, status: Int, error: API.\#(errorBody))
+      /// The body is not JSON of what its status says it holds: a 200's the method's output, another's the error body.
+      case unreadableAnswer(method: String, response: APIResponse, why: String)
   }
 
   extension APICallError: Equatable where Failure: Equatable {}
 
 
   """#
+}
 
-private let clientAnswer = #"""
+private func clientAnswer(errorBody: String) -> String {
+  #"""
       func answer<Output: Decodable & Sendable>(to request: APIRequest, of method: String) async throws(APICallError<Failure>) -> Output {
           let response: APIResponse
           do { response = try await send(request) } catch { throw .notSent(method: method, failure: error) }
-          guard response.status == 200 else { throw .refused(method: method, response: response) }
+          guard response.status == 200 else {
+              let error: API.\#(errorBody) = try read(response, of: method)
+              throw .refused(method: method, status: response.status, error: error)
+          }
+          return try read(response, of: method)
+      }
+
+      func read<Body: Decodable>(_ response: APIResponse, of method: String) throws(APICallError<Failure>) -> Body {
           do {
-              return try JSONDecoder().decode(Output.self, from: response.body)
+              return try JSONDecoder().decode(Body.self, from: response.body)
           } catch {
-              throw .unreadableOutput(method: method, response: response, why: "\(error)")
+              throw .unreadableAnswer(method: method, response: response, why: "\(error)")
           }
       }
 
   """#
+}
 
 private let clientBody = #"""
 
@@ -284,8 +295,8 @@ private let clientBody = #"""
 
   """#
 
-private func client(methods: [Method]) -> String {
-  var out = clientTypes
+private func client(methods: [Method], errorBody: String) -> String {
+  var out = clientTypes(errorBody: errorBody)
   out += "extension APITransport {\n"
   for (index, method) in methods.enumerated() {
     if index > 0 {
@@ -306,5 +317,6 @@ private func client(methods: [Method]) -> String {
         "        try await answer(to: .post(name: \"\(name)\", body: try body(input, of: \"\(name)\")), of: \"\(name)\")\n    }\n"
     }
   }
-  return out + "}\n\nprivate extension APITransport {\n" + clientAnswer + clientBody + "}\n"
+  return out + "}\n\nprivate extension APITransport {\n" + clientAnswer(errorBody: errorBody)
+    + clientBody + "}\n"
 }

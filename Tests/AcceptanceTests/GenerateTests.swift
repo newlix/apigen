@@ -25,7 +25,14 @@ private func reaching(_ roots: [String]) -> [String: String] {
 
 private let emptyTypes = "{ struct Input {}; struct Output {} }"
 
-private func generate(_ config: Config, schema: [String: String]) throws -> [String: String] {
+/// Writes schema, and with errorBody an error body beside it, which every schema needs, and generates from it.
+private func generate(_ config: Config, schema: [String: String], errorBody: Bool = true) throws
+  -> [String: String]
+{
+  var schema = schema
+  if errorBody {
+    schema["ZZZError.swift"] = "struct ZZZError: Error { var code: String }"
+  }
   let folder = FileManager.default.temporaryDirectory.appending(
     path: "OneRPC-\(UUID().uuidString)")
   defer { try? FileManager.default.removeItem(at: folder) }
@@ -40,9 +47,10 @@ private func generate(_ config: Config, schema: [String: String]) throws -> [Str
   return try generate(config, root: folder)
 }
 
+/// What generate refuses schema with, as it is written: no refusal here waits for an error body.
 private func refusal(of config: Config, schema: [String: String] = [:]) -> String {
   do {
-    _ = try generate(config, schema: schema)
+    _ = try generate(config, schema: schema, errorBody: false)
     return "generate refused nothing"
   } catch {
     return "\(error)"
@@ -882,6 +890,10 @@ struct GenerateTests {
       "OneRPC: \(fixtureFolder)A.swift:1: Put is a struct written : SignedIn; a method is an enum, enum Put: SignedIn (or : SignedOut, or : Get)"
     ),
     (
+      "struct E: Swift.Error {}\nenum Put: SignedIn \(emptyTypes)",
+      "OneRPC: \(fixtureFolder)A.swift:1: E is written : Swift.Error; \(inheritsNothing)"
+    ),
+    (
       "struct A: Codable {}\nenum Put: SignedIn { struct Input { var a: [A] }; struct Output {} }",
       "OneRPC: \(fixtureFolder)A.swift:1: A is written : Codable; \(inheritsNothing)"
     ),
@@ -903,7 +915,7 @@ struct GenerateTests {
         struct Output {}
       }
       """
-    let written = try generate(withKotlin(), schema: ["A.swift": source])
+    let written = try generate(withKotlin(), schema: ["A.swift": source], errorBody: false)
     let swift = try #require(written["ios/App/API.generated.swift"])
     let kotlin = try #require(written[kotlinFile])
     let nested = """
@@ -950,6 +962,56 @@ struct GenerateTests {
       """
     #expect(kotlin.contains(object), "the Kotlin file is\n\(kotlin)")
     #expect(kotlin.contains("\n@Serializable\ndata class Refused(\n"))
+  }
+
+  @Test func theStructWrittenErrorIsWhatAClientThrowsAndWhatAServersFailureGives() throws {
+    var config = withKotlin()
+    let serverFile = "Sources/Server/API.server.generated.swift"
+    config.server = Server(file: serverFile, apiModule: "API")
+    let source = "struct Refused: Error { var code: String }\nenum Put: SignedIn \(emptyTypes)"
+    let written = try generate(config, schema: ["A.swift": source], errorBody: false)
+    for (file, want) in [
+      (config.swiftFile, "    case refused(method: String, status: Int, error: API.Refused)\n"),
+      (kotlinFile, "class ApiRefused(val method: String, val status: Int, val error: Refused) :\n"),
+      (kotlinFile, "private val apiErrorBodySerializer = Refused.serializer()\n"),
+      (serverFile, "    var body: API.Refused { get }\n"),
+      (serverFile, "    static func body(of unanswered: APIUnanswered) -> API.Refused\n"),
+    ] {
+      let text = try #require(written[file])
+      #expect(text.contains(want), "\(file) is\n\(text)")
+    }
+  }
+
+  @Test func aSchemaWithNoErrorBodyIsRefused() {
+    #expect(
+      refusal(of: withKotlin(), schema: ["A.swift": "enum Put: SignedIn \(emptyTypes)"])
+        == "OneRPC: no error body is declared under \(fixtureFolder); what a response of another status than 200 holds is one struct at a file's top level written : Error, struct Refused: Error { var code: String }"
+    )
+  }
+
+  @Test func anErrorBodyWithNoFieldIsRefusedAndSoIsOneWrittenAsAnEnum() {
+    #expect(
+      refusal(
+        of: withKotlin(),
+        schema: ["A.swift": "struct E: Error {}\nenum Put: SignedIn \(emptyTypes)"])
+        == "OneRPC: \(fixtureFolder)A.swift:1: E is the error body and has no field; give it one, var code: String, so a body that is no JSON object is not read as it"
+    )
+    #expect(
+      refusal(
+        of: withKotlin(),
+        schema: ["A.swift": "enum E: Error { case gone }\nenum Put: SignedIn \(emptyTypes)"])
+        == "OneRPC: \(fixtureFolder)A.swift:1: E is an enum written : Error; the error body is a struct, struct E: Error { var code: String }"
+    )
+  }
+
+  @Test func anErrorBodyNamedAsAKotlinTypeParameterIsReadByItsOwnSerializer() throws {
+    let source = "struct O: Error { var code: String }\nenum Put: SignedIn \(emptyTypes)"
+    let written = try generate(withKotlin(), schema: ["A.swift": source], errorBody: false)
+    let kotlin = try #require(written[kotlinFile])
+    #expect(
+      kotlin.contains("\nprivate val apiErrorBodySerializer = O.serializer()\n"),
+      "the Kotlin file is\n\(kotlin)")
+    #expect(kotlin.components(separatedBy: "O.serializer()").count == 2)
   }
 
   @Test func anEmptyPathPrefixIsTaken() throws {

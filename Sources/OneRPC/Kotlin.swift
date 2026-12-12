@@ -142,16 +142,22 @@ func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFol
     class ApiUnwritableInput(val method: String, cause: IllegalArgumentException) :
         ApiCallException("$method's input is not written as JSON", cause)
 
-    /** The server answered with another status than 200. */
-    class ApiRefused(val method: String, val response: ApiResponse) :
-        ApiCallException("$method was answered ${response.status}: ${response.body}", null)
+    /** The server answered with another status than 200 and the API's error body. */
+    class ApiRefused(val method: String, val status: Int, val error: \(schema.errorBody)) :
+        ApiCallException("$method was answered $status: $error", null)
 
-    /** The body of a 200 is not the method's output as JSON. */
-    class ApiUnreadableOutput(
+    /**
+     * The body is not JSON of what its status says it holds: a 200's the method's output, another's
+     * the error body.
+     */
+    class ApiUnreadableAnswer(
         val method: String,
         val response: ApiResponse,
         cause: IllegalArgumentException,
-    ) : ApiCallException("$method's output is not read from ${response.body}", cause)
+    ) : ApiCallException("$method's answer is not read from ${response.body}", cause)
+
+    // outside answer, where a type parameter's name would hide a struct of the same name
+    private val apiErrorBodySerializer = \(schema.errorBody).serializer()
 
     private suspend fun <O> ApiTransport.answer(
         request: ApiRequest,
@@ -159,14 +165,19 @@ func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFol
         serializer: KSerializer<O>,
     ): O {
       val response = send(request)
-      if (response.status != 200) throw ApiRefused(method, response)
-      try {
-        return ApiJson.decodeFromString(serializer, response.body)
-      } catch (e: IllegalArgumentException) {
-        // a SerializationException is one, and the time serializer refuses a text with one
-        throw ApiUnreadableOutput(method, response, e)
+      if (response.status != 200) {
+        throw ApiRefused(method, response.status, read(response, method, apiErrorBodySerializer))
       }
+      return read(response, method, serializer)
     }
+
+    private fun <T> read(response: ApiResponse, method: String, serializer: KSerializer<T>): T =
+        try {
+          ApiJson.decodeFromString(serializer, response.body)
+        } catch (e: IllegalArgumentException) {
+          // a SerializationException is one, and the time serializer refuses a text with one
+          throw ApiUnreadableAnswer(method, response, e)
+        }
 
     private fun <I> body(input: I, method: String, serializer: KSerializer<I>): String =
         try {

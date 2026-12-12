@@ -1,7 +1,8 @@
 {
   "ErrorBody": {
     "code": "ErrorBody.code",
-    "message": "ErrorBody.message"
+    "message": "ErrorBody.message",
+    "retryAfter": 4.333333333333333
   },
   "Extra": {},
   "ListShelves.Output": {

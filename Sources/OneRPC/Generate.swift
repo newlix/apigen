@@ -37,7 +37,8 @@ func generated(_ config: CheckedConfig, sources: [String: String]) throws(Refusa
   }
   if let server = config.server {
     written[server.file] = serverText(
-      methods: found.methods, apiModule: server.apiModule, schemaFolder: config.schemaFolder)
+      methods: found.methods, errorBody: found.errorBody, apiModule: server.apiModule,
+      schemaFolder: config.schemaFolder)
   }
   return written
 }

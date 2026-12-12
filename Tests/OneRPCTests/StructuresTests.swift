@@ -6,10 +6,11 @@ private let file = "Schema/A.swift"
 
 /// The structs of source that a method holding A reaches, in the order they are found.
 private func structures(in source: String) throws(Refusal) -> [Structure] {
-  let probe = "enum Probe: SignedOut { struct Input { var a: A }; struct Output {} }"
+  let probe =
+    "enum Probe: SignedOut { struct Input { var a: A }; struct Output {} }\nstruct ProbeError: Error { var code: String }"
   return try schema(
     sources: [(file, source), ("Schema/Probe.swift", probe)], schemaFolder: "Schema/"
-  ).shared
+  ).shared.filter { $0.name != "ProbeError" }
 }
 
 struct StructuresTests {

@@ -81,6 +81,7 @@ enum Ping: SignedOut {
 struct ErrorBody: Error {
   var code: String
   var message: String
+  var retryAfter: Double
 }
 
 struct Extra {}
