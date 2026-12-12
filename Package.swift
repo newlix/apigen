@@ -28,8 +28,8 @@ let package = Package(
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "SwiftParser", package: "swift-syntax"),
       ],
-      // the schema of the integration files: read as syntax, compiled by no target
-      exclude: ["Fixtures"],
+      // the schemas of the integration files: read as syntax, compiled by no target
+      exclude: ["Fixtures", "ReducedFixtures"],
       swiftSettings: strict),
     .testTarget(
       name: "AcceptanceTests", dependencies: ["OneRPC"], swiftSettings: strict),

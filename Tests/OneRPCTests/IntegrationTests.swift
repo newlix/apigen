@@ -21,6 +21,20 @@ func integration() -> Config {
     server: Server(folder: "integration/swift/Sources/Server/", apiModule: "App"))
 }
 
+/// The APIs whose server file has another shape than the integration schema's, which has a method of each kind:
+/// the handler protocols it declares and the parameters of apiAnswer follow the kinds of method the API has.
+/// integration/reduced builds each one's files with a handler conformance and a call written by hand.
+let reducedAPIs = [
+  "GetsAlone", "SignedInAlone", "SignedOutAlone", "GetAndSignedIn", "SignedOutAndSignedIn",
+]
+
+func reduced(_ name: String) -> Config {
+  Config(
+    pathPrefix: "", schemaFolder: "Tests/OneRPCTests/ReducedFixtures/\(name)/",
+    swiftFolder: "integration/reduced/Sources/\(name)API/", kotlin: nil,
+    server: Server(folder: "integration/reduced/Sources/\(name)Server/", apiModule: name + "API"))
+}
+
 func integrationSources() throws -> [(file: String, text: String)] {
   let file = schemaFolder + "Wire.swift"
   return [(file, try String(contentsOf: root.appending(path: file), encoding: .utf8))]
@@ -104,7 +118,7 @@ struct IntegrationTests {
     let config = integration()
     let written = try generate(config, root: root)
     let wire = try fixture()
-    let files = [
+    var files = [
       integrationAPIFile: try #require(written[integrationAPIFile]),
       serverFile: try #require(written[serverFile]),
       integrationKotlinFile: try #require(written[integrationKotlinFile]),
@@ -112,13 +126,41 @@ struct IntegrationTests {
       WireFixture.swiftTestFile: try wire.swiftTest(),
       WireFixture.kotlinTestFile: try wire.kotlinTest(package: kotlinPackage),
     ]
+    for name in reducedAPIs {
+      let written = try generate(reduced(name), root: root)
+      #expect(written.count == 2, "\(name) has not an API file and a server file")
+      files.merge(written) { _, new in new }
+    }
     for (path, content) in files.sorted(by: { $0.key < $1.key }) {
       let file = root.appending(path: path)
       if ProcessInfo.processInfo.environment["ONERPC_UPDATE"] == "1" {
+        try FileManager.default.createDirectory(
+          at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(content.utf8).write(to: file)
       }
       let isHeld = (try? String(contentsOf: file, encoding: .utf8)) == content
       #expect(isHeld, "\(path) is stale: ONERPC_UPDATE=1 swift test rewrites it")
+    }
+  }
+
+  @Test func integrationReducedBuildsEachReducedAPIWithHandlersWrittenByHand() throws {
+    let folder = root.appending(path: "integration/reduced/")
+    let package = try String(contentsOf: folder.appending(path: "Package.swift"), encoding: .utf8)
+    let list = package.components(separatedBy: "\nlet apis = [").dropFirst().first?
+      .components(separatedBy: "]").first
+    let apis = (list ?? "").split(separator: ",").map {
+      $0.trimmingCharacters(in: .whitespacesAndNewlines).replacing("\"", with: "")
+    }.filter { !$0.isEmpty }
+    #expect(
+      apis == reducedAPIs,
+      "integration/reduced/Package.swift's apis is not reducedAPIs, each name between quotes: \(reducedAPIs)"
+    )
+    for name in reducedAPIs {
+      let handlers = "Sources/\(name)Server/Handlers.swift"
+      #expect(
+        FileManager.default.fileExists(atPath: folder.appending(path: handlers).path),
+        "integration/reduced has no \(handlers), the handlers and the call of apiAnswer that build with \(name)'s files"
+      )
     }
   }
 
@@ -345,6 +387,47 @@ struct IntegrationTests {
         run.hasSuffix("env -u ONERPC_UPDATE "),
         "\(path) runs swift test after \"…\(run.suffix(40))\": write env -u ONERPC_UPDATE before it"
       )
+    }
+  }
+
+  @Test func theGateShowsOfAFailingTestRunWhatIntegrationShShows() throws {
+    let lines = "'✘|↳|error:|Test run with'"
+    for path in ["scripts/gate.sh", "integration.sh"] {
+      let script = try String(contentsOf: root.appending(path: path), encoding: .utf8)
+      #expect(
+        script.contains(lines),
+        "\(path) picks a failing run's lines by another pattern than \(lines)")
+    }
+  }
+
+  /// A Mac that is off fails the gate in seconds, and not after the steps before apps.
+  @Test func theGateChecksTheMacBeforeItsFirstStep() throws {
+    let script = try String(contentsOf: root.appending(path: "scripts/gate.sh"), encoding: .utf8)
+    let steps = script.components(separatedBy: "\n").filter {
+      $0 == "reached" || $0.hasPrefix("run ")
+    }
+    #expect(steps.first == "reached", "scripts/gate.sh runs \(steps.first ?? "nothing") first")
+  }
+
+  @Test func theReadmeNamesEachStepIntegrationShPrints() throws {
+    let script = try String(contentsOf: root.appending(path: "integration.sh"), encoding: .utf8)
+    let readme = try String(contentsOf: root.appending(path: "README.md"), encoding: .utf8)
+    let steps = Set(
+      script.components(separatedBy: "\n").compactMap { line -> String? in
+        let words = line.trimmingCharacters(in: .whitespaces)
+        for call in ["result ", "swift_result ", "reduced_result "] where words.hasPrefix(call) {
+          let rest = words.dropFirst(call.count)
+          return rest.hasPrefix("\"")
+            ? rest.dropFirst().split(separator: "\"").first.map(String.init)
+            : rest.split(separator: " ").first.map(String.init)
+        }
+        return nil
+      }.filter { !$0.hasPrefix("$") })
+    #expect(steps.count == 8, "integration.sh's steps: \(steps.sorted())")
+    for step in steps {
+      #expect(
+        readme.contains(step),
+        "README.md's Tests section does not name integration.sh's step \(step)")
     }
   }
 

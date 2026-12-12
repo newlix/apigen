@@ -7,23 +7,37 @@ cd "$(dirname "$0")/.."
 PATH=$HOME/.local/share/swiftly/bin:$PATH
 
 run() {
-  local step=$1 output
+  local step=$1 output began=$SECONDS
   shift
-  SECONDS=0
   if output=$("$@" 2>&1); then
-    echo "$step: ok (${SECONDS}s)"
+    echo "$step: ok ($((SECONDS - began))s)"
   else
     printf '%s\n' "$output"
-    echo "gate: failed at $step"
-    exit 1
+    fail "$step"
   fi
 }
 
-# swift test exits 0 when no test ran
+fail() {
+  case $1 in
+    format) echo "gate: failed at format: run scripts/swift-format.sh format" ;;
+    *) echo "gate: failed at $1" ;;
+  esac
+  exit 1
+}
+
+# before any step, so a Mac that is off costs seconds and not the steps before apps
+reached() {
+  ssh -o BatchMode=yes -o ConnectTimeout=5 "$mac" true && return
+  echo "gate: the Mac \"$mac\" is not reached by ssh: check that it is on, that \"$mac\" is its ssh host name, and that its key needs no passphrase typed (ssh -o BatchMode=yes $mac true)"
+  exit 1
+}
+
+# swift test exits 0 when no test ran. A failing run prints what integration.sh's swift_why prints of one.
 tests() {
-  local output status=0
+  local output lines status=0
   output=$(env -u ONERPC_UPDATE swift test --skip-build 2>&1) || status=$?
-  printf '%s\n' "$output"
+  lines=$(grep -E '✘|↳|error:|Test run with' <<<"$output" | head -60)
+  if [ -n "$lines" ]; then printf '%s\n' "$lines"; else tail -n 20 <<<"$output"; fi
   [ "$status" -eq 0 ] || return "$status"
   if grep -q 'Test run with 0 tests' <<<"$output"; then
     echo "a test target ran no test"
@@ -39,9 +53,13 @@ acceptance() {
   fi
 }
 
+reached
 run format scripts/swift-format.sh lint
 run acceptance acceptance
 run build swift build --build-tests
 run test tests
-run apps ./integration.sh "$mac"
+# its steps are printed as each ends
+began=$SECONDS
+./integration.sh "$mac" 2>&1 | sed -u 's/^/  /' || fail apps
+echo "apps: ok ($((SECONDS - began))s)"
 echo "gate: ok"
