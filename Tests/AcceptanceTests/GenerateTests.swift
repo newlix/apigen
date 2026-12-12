@@ -26,6 +26,7 @@ private func reaching(_ held: [String]) -> [String: String] {
 }
 
 private let emptyTypes = "{ struct Input {}; struct Output {} }"
+private let heldTypes = "{ struct Input { var id: String }; struct Output { var id: String } }"
 
 /// Writes schema, and with errorBody an error body beside it, which every schema needs, and generates from it.
 private func generate(_ config: Config, schema: [String: String], errorBody: Bool = true) throws
@@ -80,11 +81,12 @@ private func fields(of name: String, in kotlin: String) -> String {
 struct GenerateTests {
   @Test func aGetMethodHasAClientFunctionWithNoInputInSwiftAndInKotlin() throws {
     let config = withKotlin()
-    let put = "enum PutNote: SignedIn \(emptyTypes)\n"
+    let put = "enum PutNote: SignedIn \(heldTypes)\n"
     let post = try generate(
-      config, schema: ["A.swift": put + "enum ListShelves: SignedOut \(emptyTypes)"])
+      config, schema: ["A.swift": put + "enum ListShelves: SignedOut \(heldTypes)"])
     let get = try generate(
-      config, schema: ["A.swift": put + "enum ListShelves: Get { struct Output {} }"])
+      config,
+      schema: ["A.swift": put + "enum ListShelves: Get { struct Output { var id: String } }"])
     let (swiftPost, swiftGet) = (
       try #require(post[apiFile]), try #require(get[apiFile])
     )
@@ -134,13 +136,6 @@ struct GenerateTests {
     let swift = try #require(written[apiFile])
     let kotlin = try #require(written[kotlinFile])
     for line in [
-      "            s: String = \"\",\n", "            b: Bool = false,\n",
-      "            i: Int = 0,\n",
-      "            l: Int64 = 0,\n", "            d: Double = 0,\n",
-      "            t: Foundation.Date? = nil,\n",
-      "            o: String? = nil,\n", "            list: [Int] = [],\n",
-      "            e: E = .init(),\n",
-      "            n: N = .init()\n",
       "            s: c.decodeIfPresent(String.self, forKey: .s) ?? \"\",\n",
       "            b: c.decodeIfPresent(Bool.self, forKey: .b) ?? false,\n",
       "            i: c.decodeIfPresent(Int.self, forKey: .i) ?? 0,\n",
@@ -150,7 +145,8 @@ struct GenerateTests {
       "            o: c.decodeIfPresent(String.self, forKey: .o),\n",
       "            list: c.decodeIfPresent([Int].self, forKey: .list) ?? [],\n",
       "            e: c.decodeIfPresent(API.E.self, forKey: .e) ?? .init(),\n",
-      "            n: c.decodeIfPresent(API.N.self, forKey: .n) ?? .init()\n",
+      "            n: c.decodeIfPresent(API.N.self, forKey: .n) ?? .zero\n",
+      "extension API.N {\n    fileprivate static let zero = API.N(x: 0)\n",
     ] {
       #expect(swift.contains(line), "the Swift file has no \(line)")
     }
@@ -161,6 +157,163 @@ struct GenerateTests {
       "val list: List<Long> = emptyList(),\n", "val e: E = E,\n", "val n: N = N(),\n",
     ] {
       #expect(kotlin.contains(line), "the Kotlin file has no \(line)")
+    }
+  }
+
+  @Test func aSwiftTypesInitTakesEachFieldThatIsNotOptionalAndAnOptionalOneDefaultsToNil() throws {
+    let schema = reaching(["A"]).merging([
+      "A.swift": """
+      import Foundation
+      struct A {
+        var s: String; var b: Bool; var i: Int; var l: Int64; var d: Double; var t: Date?; var o: String?
+        var list: [Int]; var e: E; var n: N; var top: N?
+      }
+      struct E {}
+      struct N { var x: Int }
+      """
+    ]) { written, _ in written }
+    let swift = try #require(try generate(withKotlin(), schema: schema)[apiFile])
+    let want = """
+              public init(
+                  s: String,
+                  b: Bool,
+                  i: Int,
+                  l: Int64,
+                  d: Double,
+                  t: Foundation.Date? = nil,
+                  o: String? = nil,
+                  list: [Int],
+                  e: E,
+                  n: N,
+                  top: N? = nil
+              ) {
+
+      """
+    #expect(swift.contains(want), "the Swift file is\n\(swift)")
+    // a zero value an app could build a type from with no argument is the file's own
+    #expect(swift.components(separatedBy: " static let zero").count == 2)
+    #expect(!swift.contains("public static let zero"))
+    #expect(!swift.contains("init() {}\n        }"), "the Swift file is\n\(swift)")
+  }
+
+  @Test func aMethodTakesNoInputWithNoFieldAndAnswersNothingWithAnOutputWithNoField() throws {
+    var config = withKotlin()
+    config.server = Server(folder: "Sources/Server/", apiModule: "API")
+    let source = """
+      enum Put: SignedIn { struct Input { var id: String }; struct Output { var id: String } }
+      enum Drop: SignedIn { struct Input { var id: String }; struct Output {} }
+      enum Next: SignedIn { struct Input {}; struct Output { var id: String } }
+      enum Ping: SignedOut { struct Input {}; struct Output {} }
+      enum Wake: Get { struct Output {} }
+      """
+    let written = try generate(config, schema: ["A.swift": source])
+    let thrown = "async throws(APICallError<Failure>)"
+    let swift = [
+      """
+          public func put(_ input: API.Put.Input) \(thrown) -> API.Put.Output {
+              try await answer(to: .post(name: "Put", body: try body(input, of: "Put")), of: "Put")
+          }
+
+      """,
+      """
+          public func drop(_ input: API.Drop.Input) \(thrown) {
+              let _: APINothing = try await answer(to: .post(name: "Drop", body: try body(input, of: "Drop")), of: "Drop")
+          }
+
+      """,
+      """
+          public func next() \(thrown) -> API.Next.Output {
+              try await answer(to: .post(name: "Next", body: Data("{}".utf8)), of: "Next")
+          }
+
+      """,
+      """
+          public func ping() \(thrown) {
+              let _: APINothing = try await answer(to: .post(name: "Ping", body: Data("{}".utf8)), of: "Ping")
+          }
+
+      """,
+      """
+          public func wake() \(thrown) {
+              let _: APINothing = try await answer(to: .get(name: "Wake"), of: "Wake")
+          }
+
+      """,
+      "    public enum Drop {\n        public struct Input: Codable, Hashable, Sendable {\n",
+      "    public enum Next {\n        public struct Output: Codable, Hashable, Sendable {\n",
+    ]
+    let kotlin = [
+      """
+      suspend fun ApiTransport.put(input: Put.Input): Put.Output =
+          answer(
+              ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "Put", body(input, "Put", Put.Input.serializer())),
+              "Put",
+              Put.Output.serializer(),
+          )
+
+      """,
+      """
+      suspend fun ApiTransport.drop(input: Drop.Input) {
+        answer(
+            ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "Drop", body(input, "Drop", Drop.Input.serializer())),
+            "Drop",
+            ApiNothing.serializer(),
+        )
+      }
+
+      """,
+      """
+      suspend fun ApiTransport.next(): Next.Output =
+          answer(
+              ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "Next", "{}"),
+              "Next",
+              Next.Output.serializer(),
+          )
+
+      """,
+      """
+      suspend fun ApiTransport.ping() {
+        answer(
+            ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "Ping", "{}"),
+            "Ping",
+            ApiNothing.serializer(),
+        )
+      }
+
+      """,
+      """
+      suspend fun ApiTransport.wake() {
+        answer(ApiRequest(ApiVerb.GET, API_PATH_PREFIX + "Wake", null), "Wake", ApiNothing.serializer())
+      }
+
+      """,
+      "object Drop {\n  @Serializable\n  data class Input(\n",
+      "object Next {\n  @Serializable\n  data class Output(\n",
+    ]
+    let server = [
+      """
+          func ping() async throws(Failure)
+          func wake() async throws(Failure)
+      }
+
+      """,
+      """
+          func put(_ input: API.Put.Input, as identity: Identity) async throws(Failure) -> API.Put.Output
+          func drop(_ input: API.Drop.Input, as identity: Identity) async throws(Failure)
+          func next(as identity: Identity) async throws(Failure) -> API.Next.Output
+      }
+
+      """,
+    ]
+    for (file, wants) in [(apiFile, swift), (kotlinFile, kotlin), (serverFile, server)] {
+      let text = try #require(written[file])
+      for want in wants {
+        #expect(text.contains(want), "\(file) has no\n\(want)in\n\(text)")
+      }
+      // no type is written for an Input or an Output with no field, and no result is one a caller may drop
+      for gone in ["Ping {", "Wake {", "Drop.Output", "Next.Input", "discardableResult"] {
+        #expect(!text.contains(gone), "\(file) has \(gone)")
+      }
     }
   }
 
@@ -475,7 +628,7 @@ struct GenerateTests {
     let written = try generate(
       config,
       schema: [
-        "B.swift": "enum Zed: SignedOut \(emptyTypes)\nenum Alpha: SignedIn \(emptyTypes)",
+        "B.swift": "enum Zed: SignedOut \(heldTypes)\nenum Alpha: SignedIn \(heldTypes)",
         "A.swift": "enum Mid_2: Get { struct Output { var notes: [Note] } }\nstruct Note {}",
       ])
     let swift = try #require(written[apiFile])
@@ -831,13 +984,13 @@ struct GenerateTests {
     ]
     let written = try #require(try generate(config, schema: schema)[apiFile])
     for line in [
-      "        public var `in`: String\n", "            `in`: String = \"\",\n",
+      "        public var `in`: String\n", "            `in`: String,\n",
       "            self.`in` = `in`\n",
       "            case `in` = \"in\"\n",
       "            in: c.decodeIfPresent(String.self, forKey: .`in`) ?? \"\",\n",
       "        public var `await`: Bool\n", "            self.`await` = `await`\n",
       "            await: c.decodeIfPresent(Bool.self, forKey: .`await`) ?? false,\n",
-      "            `inout`: Int = 0\n",
+      "            `inout`: Int\n",
       "            `inout`: c.decodeIfPresent(Int.self, forKey: .`inout`) ?? 0\n",
       "        try c.encode(self.`in`, forKey: .`in`)\n",
       "        try c.encodeIfPresent(self.`do`, forKey: .`do`)\n",
@@ -857,7 +1010,7 @@ struct GenerateTests {
   ) throws {
     let config = withKotlin()
     let written = try generate(
-      config, schema: ["A.swift": "enum \(method): SignedIn \(emptyTypes)"])
+      config, schema: ["A.swift": "enum \(method): SignedIn \(heldTypes)"])
     let swiftText = try #require(written[apiFile])
     let kotlinText = try #require(written[kotlinFile])
     #expect(
@@ -931,7 +1084,7 @@ struct GenerateTests {
 
   @Test func aServerWritesItsFileBesideTheOthersAndNilWritesNone() throws {
     let schema = [
-      "A.swift": "enum PutNote: SignedIn \(emptyTypes)\nenum ListShelves: SignedOut \(emptyTypes)"
+      "A.swift": "enum PutNote: SignedIn \(heldTypes)\nenum ListShelves: SignedOut \(heldTypes)"
     ]
     var config = withKotlin()
     #expect(try generate(config, schema: schema).keys.sorted() == [kotlinFile, apiFile])
@@ -1120,7 +1273,7 @@ struct GenerateTests {
                   public var note: Note
 
                   public init(
-                      note: Note = .init()
+                      note: Note
                   ) {
                       self.note = note
                   }
@@ -1128,10 +1281,6 @@ struct GenerateTests {
                   enum CodingKeys: String, CodingKey {
                       case note = "note"
                   }
-              }
-
-              public struct Output: Codable, Hashable, Sendable {
-                  public init() {}
               }
           }
 
@@ -1141,7 +1290,7 @@ struct GenerateTests {
       "    public struct Note: Codable, Hashable, Sendable {\n",
       "    public struct Refused: Codable, Hashable, Sendable {\n",
       "extension API.PutNote.Input {\n",
-      "            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .init()\n",
+      "            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .zero\n",
     ] {
       #expect(swift.contains(want), "the Swift file is\n\(swift)")
     }
@@ -1151,8 +1300,6 @@ struct GenerateTests {
         data class Input(
             @SerialName("note") val note: Note = Note(),
         )
-
-        @Serializable data object Output
       }
 
       """
@@ -1221,7 +1368,9 @@ struct GenerateTests {
     #expect(
       try #require(written[apiFile]).contains(
         "public static let pathPrefix = \"v1/\"\n"))
-    #expect(try #require(written[kotlinFile]).contains("const val API_PATH_PREFIX = \"v1/\"\n"))
+    #expect(
+      try #require(written[kotlinFile]).contains(
+        "\nprivate const val API_PATH_PREFIX = \"v1/\"\n"))
   }
 
   @Test func generateRefusesAPackageThatIsNoName() {

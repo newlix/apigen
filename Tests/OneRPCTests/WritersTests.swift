@@ -2,15 +2,21 @@ import Testing
 
 @testable import OneRPC
 
-private func post(_ name: String, _ access: Access) -> Method {
+private func structure(_ name: String, isHeld: Bool) -> Structure? {
+  isHeld ? Structure(name: name, fields: [field("id", .value(.string))]) : nil
+}
+
+private func post(
+  _ name: String, _ access: Access, takes: Bool = true, answers: Bool = true
+) -> Method {
   Method(
     name: name,
-    call: .post(input: Structure(name: name + ".Input", fields: []), access: access),
-    output: Structure(name: name + ".Output", fields: []))
+    call: .post(input: structure(name + ".Input", isHeld: takes), access: access),
+    output: structure(name + ".Output", isHeld: answers))
 }
 
 private func get(_ name: String) -> Method {
-  Method(name: name, call: .get, output: Structure(name: name + ".Output", fields: []))
+  Method(name: name, call: .get, output: structure(name + ".Output", isHeld: true))
 }
 
 private func field(_ name: String, _ type: FieldType) -> Field {
@@ -111,6 +117,54 @@ struct WritersTests {
     for want in wants {
       #expect(server.contains(want), "the server's file is\n\(server)")
     }
+  }
+
+  @Test func aHandlerTakesNoInputOfAMethodThatTakesNothingAndReturnsNothingOfOneThatAnswersNothing()
+  {
+    let server = serverText(
+      methods: [
+        post("Drop", .signedIn, answers: false),
+        post("WhoAmI", .signedIn, takes: false),
+        post("SignOut", .signedIn, takes: false, answers: false),
+        post("Report", .signedOut, answers: false),
+        post("Next", .signedOut, takes: false),
+        post("Ping", .signedOut, takes: false, answers: false),
+      ], errorBody: "Refused", apiModule: "API", schemaFolder: "Schema/")
+    for want in [
+      "    func drop(_ input: API.Drop.Input, as identity: Identity) async throws(Failure)\n",
+      "    func whoAmI(as identity: Identity) async throws(Failure) -> API.WhoAmI.Output\n",
+      "    func signOut(as identity: Identity) async throws(Failure)\n",
+      "    func report(_ input: API.Report.Input) async throws(Failure)\n",
+      "    func next() async throws(Failure) -> API.Next.Output\n",
+      "    func ping() async throws(Failure)\n",
+      """
+              case .post(name: "WhoAmI", let body):
+                  let caller: SignedIn.Identity
+                  do { caller = try await identity() } catch { throw .failed(method: "WhoAmI", error) }
+                  let _: APINothing = try Failed.input(body, of: "WhoAmI")
+                  let output: API.WhoAmI.Output
+                  do { output = try await signedIn.whoAmI(as: caller) } catch { throw .failed(method: "WhoAmI", error) }
+                  let response = APIResponse(status: 200, body: try Failed.output(output, of: "WhoAmI"))
+
+      """,
+      """
+              case .post(name: "Report", let body):
+                  let input: API.Report.Input = try Failed.input(body, of: "Report")
+                  do { try await signedOut.report(input) } catch { throw .failed(method: "Report", error) }
+                  let response = APIResponse(status: 200, body: Data("{}".utf8))
+
+      """,
+      "private struct APINothing: Decodable {}\n",
+    ] {
+      #expect(server.contains(want), "the server's file is\n\(server)")
+    }
+  }
+
+  @Test func aServerWhoseEveryPostTakesAnInputHoldsNoTypeToReadNothingAs() {
+    let server = serverText(
+      methods: [post("Drop", .signedIn, answers: false)], errorBody: "Refused", apiModule: "API",
+      schemaFolder: "Schema/")
+    #expect(!server.contains("APINothing"), "the server's file is\n\(server)")
   }
 
   @Test func anAPIWithNoSignedInMethodHasNoSignedInHandlerAndTakesNoIdentity() {

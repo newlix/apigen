@@ -7,7 +7,8 @@ asked, the Kotlin file of an Android app and the Swift file of the server's hand
 types with their JSON names and one client function per method; the server's holds one function per method for the
 server to write, so a method the server does not handle does not compile. A missing or null key reads as the field's zero value, so a server can drop a field without breaking an app
 already installed. The Swift types are public, `Codable`, `Hashable` and `Sendable`, with a public memberwise init
-whose every argument defaults to its field's zero value.
+that takes each field, an optional one (`T?`, `Date?`) defaulting to nil: a field added to the schema is an argument
+every place that builds the type gives.
 
 The schema is plain Swift in a folder no target compiles, which `OneRPC` reads as syntax. A method is an enum that
 says who calls it and holds what it takes and what it answers; a struct two methods share is declared beside them.
@@ -118,7 +119,7 @@ import Testing
 ## Config
 
 - `pathPrefix`: what every method's path starts with, relative to the server's base URL: `""` or folders each ending
-  in a slash, `"v1/"`. The generated files hold it as `API.pathPrefix` and `API_PATH_PREFIX`.
+  in a slash, `"v1/"`. The Swift file holds it as `API.pathPrefix`.
 - `schemaFolder`: the schema's folder, ending in `/`, read with its subfolders.
 - `swiftFolder`: the folder `API.generated.swift` is written to, a target the server and the apps compile.
 - `kotlin`: `Kotlin(sourceRoot:package:)`, the Kotlin source root folder and the package the file declares
@@ -136,7 +137,9 @@ import Testing
 Each method is a function on `APITransport` (in Kotlin, `ApiTransport`), which the app implements with `send` alone:
 it sends the request's verb, path and body and returns the status and body the server answered, whatever the status.
 The function writes its input and reads its output itself, so the wire format is no coder of the app's. Who needs a
-token is `send`'s business.
+token is `send`'s business. A method whose `Input` has no field has a function that takes no input, `ping()`, and
+posts `{}`; one whose `Output` has no field has a function that returns nothing, and reads any JSON as its answer (in
+Kotlin, any JSON object). No type is generated for either.
 
 ```swift
 struct HTTP: APITransport {
@@ -157,11 +160,12 @@ let output = try await HTTP(server: server).putNote(API.PutNote.Input(note: note
 
 `send` reads the request's `verb`, `path` and `body`; its cases, `.get(name:)` and `.post(name:body:)`, are what a
 server gives `apiAnswer`. A function throws `APICallError<Failure>`, `Failure` being what `send` throws, each case
-with the method's name: `.notSent` when no answer came; `.refused` for an answer of another status than 200, with
-the status and the schema's error body read from it; `.unreadableAnswer` for a body that is not JSON of what its
-status says it holds; and `.unwritableInput` for an input JSON cannot hold, before anything is sent. In Kotlin a
-function throws `ApiRefused`, `ApiUnreadableAnswer` or `ApiUnwritableInput`, each an `ApiCallException`, and what
-`send` threw as it is.
+with the method's name: `.sendFailed` with what `send` threw, a timeout after the request reached the server too, so
+the server may have run the method; `.refused` for an answer of another status than 200, with the status and the
+schema's error body read from it; `.unreadableAnswer` for a body that is not JSON of what its status says it holds;
+and `.unwritableInput` for an input JSON cannot hold, before anything is sent. In Kotlin a function throws
+`ApiRefused`, `ApiUnreadableAnswer` or `ApiUnwritableInput`, each an `ApiCallException`, and what `send` threw as it
+is.
 
 ```swift
 do {
@@ -180,8 +184,10 @@ The server's file holds `apiAnswer`, `APIAnswer`, `APIFailure`, `APIUnanswered` 
 with one function per method: `APISignedOutHandler`, and `APISignedInHandler`, whose functions also take who calls, a
 type the server chooses as `Identity`. A function throws `Failure`, the one error type the server chooses for both
 protocols and for `identity`. It is an `APIFailure`: it gives the `status` and the `body`, the schema's error body, of
-the response it is answered as, and the body of a request `apiAnswer` answers itself. An API with no method of one
-kind has no protocol of that kind. The file imports Foundation and `apiModule` alone.
+the response it is answered as, and the body of a request `apiAnswer` answers itself. A method whose `Input` has no
+field has a function that takes no input (a signed-in one, who calls alone: `func signOut(as identity: Identity)`),
+and one whose `Output` has no field has a function that returns nothing. An API with no method of one kind has no
+protocol of that kind. The file imports Foundation and `apiModule` alone.
 
 ```swift
 enum Refused: APIFailure {
@@ -199,10 +205,10 @@ enum Refused: APIFailure {
 
   static func body(of unanswered: APIUnanswered) -> API.ErrorBody {
     switch unanswered {
-    case .noSuchMethod: API.ErrorBody(code: "noSuchMethod")
-    case .wrongVerb: API.ErrorBody(code: "wrongVerb")
-    case .unreadableInput: API.ErrorBody(code: "unreadableInput")
-    case .unwritableOutput: API.ErrorBody(code: "serverFault")
+    case .noSuchMethod: API.ErrorBody(code: "noSuchMethod", message: "")
+    case .wrongVerb: API.ErrorBody(code: "wrongVerb", message: "")
+    case .unreadableInput: API.ErrorBody(code: "unreadableInput", message: "")
+    case .unwritableOutput: API.ErrorBody(code: "serverFault", message: "")
     }
   }
 }
@@ -230,15 +236,16 @@ let answer = await apiAnswer(
 
 It throws nothing: every request gets an `APIAnswer<Refused>`. The server sends its `response`, the status and body of
 an `APIResponse`, as they are, and logs its `outcome`, what the response was answered from. `.output(method:)` is a
-handled request: a 200 with the output as JSON, its keys sorted, the same bytes each time. `.failed(method:_:)` holds
-what the handler or `identity` threw, answered as its `status` with its `body` as JSON; a 200 is an output's alone, so
-a failure that gives 200 is answered 500. `.unanswered` holds the `APIUnanswered` of a request `apiAnswer` answers
-itself, with its own status and `Failure.body(of:)`: `.noSuchMethod`, a name that is not a method's letter for letter
-(404); `.wrongVerb`, a get that was posted or a post that was got (405); `.unreadableInput`, a body that is not the
-method's input (400); `.unwritableOutput`, an output JSON cannot hold, a `Double` that is no number (500). An error
-body JSON cannot hold is answered 500 with `{}`, under the outcome it was the body of, and `unwritableErrorBody` says
-why; it is nil for every other answer. The `identity` closure says its type, `() async throws(Refused) in`, even one
-that throws nothing: the Mac's compiler refuses it without.
+handled request: a 200 with the output as JSON, its keys sorted, the same bytes each time, `{}` for a method with no
+output. `.failed(method:_:)` holds what the handler or `identity` threw, answered as its `status` with its `body` as
+JSON; a 200 is an output's alone, so a failure that gives 200 is answered 500. `.unanswered` holds the `APIUnanswered`
+of a request `apiAnswer` answers itself, with its own status and `Failure.body(of:)`: `.noSuchMethod`, a name that is
+not a method's letter for letter (404); `.wrongVerb`, a get that was posted or a post that was got (405);
+`.unreadableInput`, a body that is not the method's input, or for a method with no input no JSON at all (400);
+`.unwritableOutput`, an output JSON cannot hold, a `Double` that is no number (500). An error body JSON cannot hold is
+answered 500 with `{}`, under the outcome it was the body of, and `unwritableErrorBody` says why; it is nil for every
+other answer. The `identity` closure says its type, `() async throws(Refused) in`, even one that throws nothing: the
+compiler refuses it without.
 
 A field is written `var name: Type`, where the name begins with a small letter and is not `self` or `hashValue` (a
 JSON name of another spelling is a case's raw value in `CodingKeys`), and the type is `String`, `Bool`, `Int`, `Int64`
@@ -282,14 +289,15 @@ while a file under `integration/` is stale, and `ONERPC_UPDATE=1 swift test` rew
 `./integration.sh <mac-ssh-host>`, from Linux, runs these and prints each as ran and passed, FAILED or NOT RUN, with
 what a failing test wanted and got:
 - generated: the module's test that `integration/` holds what the module writes now;
-- Swift: `swift test` in `integration/swift`, on Linux and on the Mac given. The wire tests: every type decodes
-  its sample and encodes it back digit for digit, reads a missing, null or unknown key as its zero values, is built by
-  its memberwise init with no argument and with one (an `Int`) as distinct dictionary keys, and writes a time the app
-  made as the nearest millisecond and refuses a text where a time goes. The client tests: a function sends its verb,
-  its path and its input's JSON, reads its output, and throws each case of `APICallError`. The server tests:
-  `apiAnswer` answers each kind of method from its handler, writes the same bytes each time, answers each failure and
-  each unanswered request with its status and error body and gives its outcome, and answers each client function given
-  it as the transport;
+- Swift: `swift test` in `integration/swift`, on Linux and on the Mac given. The wire tests: every type decodes its
+  sample and encodes it back digit for digit, reads a missing, null or unknown key as its zero values, is built by its
+  memberwise init (with each argument that is not optional, the optional ones nil; in Kotlin with no argument) as a
+  dictionary key apart from one of another `Int`, and writes a time the app made as the nearest millisecond and
+  refuses a text where a time goes. The client tests: a function sends its verb, its path and its input's JSON, reads
+  its output, takes no input and returns nothing for a method that has none, and throws each case of `APICallError`.
+  The server tests: `apiAnswer` answers each kind of method from its handler, one with no input or no output too,
+  writes the same bytes each time, answers each failure and each unanswered request with its status and error body and
+  gives its outcome, and answers each client function given it as the transport;
 - missing conformance: on Linux, the tests' handlers without one method's function, and their failure without its body
   of an unanswered request, do not compile;
 - Kotlin: `./gradlew test` in `integration/kotlin`, the same wire tests and client tests.

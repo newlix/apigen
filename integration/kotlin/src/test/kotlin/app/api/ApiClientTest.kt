@@ -110,6 +110,37 @@ class ApiClientTest {
   }
 
   @Test
+  fun aMethodWithNoInputIsPostedAnEmptyObjectAndOneWithNoOutputReturnsUnit() {
+    val pinged: Unit = result { transport(200, "{}").ping() }
+    val dropped: Unit = result { transport(200, "{}").dropNote(DropNote.Input(id = "n1")) }
+    assertEquals(pinged, dropped)
+    val output = result { transport(200, """{"name":"ann"}""").whoAmI() }
+    assertEquals(WhoAmI.Output(name = "ann"), output)
+    assertEquals(
+        listOf(
+            ApiRequest(ApiVerb.POST, "v1/Ping", "{}"),
+            ApiRequest(ApiVerb.POST, "v1/DropNote", """{"id":"n1"}"""),
+            ApiRequest(ApiVerb.POST, "v1/WhoAmI", "{}"),
+        ),
+        sent)
+  }
+
+  @Test
+  fun aMethodWithNoOutputReadsAJsonObjectAndThrowsAnotherBodyAsUnreadable() {
+    for (body in listOf("{}", """{"name":"ann"}""")) {
+      result { transport(200, body).ping() }
+    }
+    for (body in listOf("[]", "7", "no JSON", "")) {
+      val thrown =
+          assertThrows(body, ApiUnreadableAnswer::class.java) {
+            result { transport(200, body).ping() }
+          }
+      assertEquals("Ping", thrown.method)
+      assertEquals(ApiResponse(200, body), thrown.response)
+    }
+  }
+
+  @Test
   fun whatSendThrowsIsThrownAsItIs() {
     val offline = IllegalStateException("offline")
     val thrown =

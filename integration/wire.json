@@ -1,4 +1,7 @@
 {
+  "DropNote.Input": {
+    "id": "DropNote.Input.id"
+  },
   "ErrorBody": {
     "code": "ErrorBody.code",
     "message": "ErrorBody.message",
@@ -163,8 +166,6 @@
     "views": 9007199254741035,
     "words": 9007199254741031
   },
-  "Ping.Input": {},
-  "Ping.Output": {},
   "PutDraft.Input": {
     "note": {
       "body": "PutDraft.Input.note.body",
@@ -593,5 +594,8 @@
       "words": 9007199254741087
     },
     "weight": 53.333333333333336
+  },
+  "WhoAmI.Output": {
+    "name": "WhoAmI.Output.name"
   }
 }

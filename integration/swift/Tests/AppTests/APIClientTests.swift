@@ -31,12 +31,24 @@ private struct Transport: APITransport {
   }
 }
 
+private func note(id: String, due: Date? = nil) -> API.Note {
+  API.Note(
+    id: id, body: "", pinned: false, tags: [], length: 0, revision: 0, limit: nil, edits: [],
+    title: nil, locked: nil, flags: [], words: 0, views: nil, marks: [], due: due)
+}
+
+private func shelf(name: String) -> API.Shelf {
+  API.Shelf(
+    name: name, notes: [], top: nil, weight: 0, rating: nil, heights: [], rows: [], slots: [],
+    labels: nil, opened: nil, aliases: nil)
+}
+
 struct APIClientTests {
   @Test func aPostIsSentAsItsInputsJSONToItsMethodsPathAndItsOutputIsRead() async throws {
     let transport = Transport(status: 200, body: #"{"shelf":{"name":"inbox"}}"#)
-    let input = API.PutNote.Input(note: API.Note(id: "n1"), shelf: "inbox")
+    let input = API.PutNote.Input(note: note(id: "n1"), shelf: "inbox")
     let output = try await transport.putNote(input)
-    #expect(output == API.PutNote.Output(shelf: API.Shelf(name: "inbox")))
+    #expect(output == API.PutNote.Output(shelf: shelf(name: "inbox")))
     let sent = await transport.sent.requests
     let request = try #require(sent.first)
     #expect(sent.count == 1)
@@ -61,7 +73,7 @@ struct APIClientTests {
   @Test(arguments: [404, 204])
   func anAnswerOfAnotherStatusThan200IsThrownWithItsStatusAndTheErrorBody(status: Int) async {
     let transport = Transport(status: status, body: #"{"code":"gone"}"#)
-    let gone = API.ErrorBody(code: "gone")
+    let gone = API.ErrorBody(code: "gone", message: "", retryAfter: 0)
     await #expect(
       throws: APICallError<Offline>.refused(method: "ListShelves", status: status, error: gone)
     ) {
@@ -71,9 +83,9 @@ struct APIClientTests {
 
   @Test func anotherStatusWithAJSONObjectThatIsNotTheServersIsRefusedWithNoFieldSet() async {
     let transport = Transport(status: 502, body: #"{"error":"bad gateway"}"#)
+    let noFieldSet = API.ErrorBody(code: "", message: "", retryAfter: 0)
     await #expect(
-      throws: APICallError<Offline>.refused(
-        method: "ListShelves", status: 502, error: API.ErrorBody())
+      throws: APICallError<Offline>.refused(method: "ListShelves", status: 502, error: noFieldSet)
     ) {
       try await transport.listShelves()
     }
@@ -110,17 +122,55 @@ struct APIClientTests {
     }
   }
 
-  @Test func whatSendThrowsIsThrownAsNotSent() async {
+  @Test func whatSendThrowsIsThrownAsSendFailed() async {
     let transport = Transport(throwing: Offline())
-    await #expect(throws: APICallError<Offline>.notSent(method: "ListShelves", failure: Offline()))
-    {
+    await #expect(
+      throws: APICallError<Offline>.sendFailed(method: "ListShelves", failure: Offline())
+    ) {
       try await transport.listShelves()
+    }
+  }
+
+  @Test func aMethodWithNoInputIsPostedAnEmptyObjectAndOneWithNoOutputReturnsNothing() async throws
+  {
+    let nothing = Transport(status: 200, body: "{}")
+    let pinged: Void = try await nothing.ping()
+    let dropped: Void = try await nothing.dropNote(API.DropNote.Input(id: "n1"))
+    #expect(pinged == dropped)
+    #expect(
+      await nothing.sent.requests == [
+        .post(name: "Ping", body: Data("{}".utf8)),
+        .post(name: "DropNote", body: Data(#"{"id":"n1"}"#.utf8)),
+      ])
+    let named = Transport(status: 200, body: #"{"name":"ann"}"#)
+    #expect(try await named.whoAmI() == API.WhoAmI.Output(name: "ann"))
+    #expect(await named.sent.requests == [.post(name: "WhoAmI", body: Data("{}".utf8))])
+  }
+
+  @Test(arguments: [
+    ("{}", true), (#"{"name":"ann"}"#, true), ("[]", true), ("7", true), ("no JSON", false),
+    ("", false),
+  ])
+  func aMethodWithNoOutputReadsAnyJSONAndThrowsAnotherBodyAsUnreadable(body: String, isRead: Bool)
+    async
+  {
+    let transport = Transport(status: 200, body: body)
+    do {
+      try await transport.ping()
+      #expect(isRead, "ping read \(body)")
+    } catch .unreadableAnswer(let method, let response, _) {
+      #expect(!isRead, "ping did not read \(body)")
+      #expect(method == "Ping")
+      #expect(response == APIResponse(status: 200, body: Data(body.utf8)))
+    } catch {
+      Issue.record("ping threw \(error), not unreadableAnswer")
     }
   }
 
   @Test func anInputJSONCannotHoldIsThrownAndNothingIsSent() async {
     let transport = Transport(status: 200, body: "{}")
-    let endless = API.PutNote.Input(note: API.Note(due: Date(timeIntervalSince1970: .infinity)))
+    let endless = API.PutNote.Input(
+      note: note(id: "", due: Date(timeIntervalSince1970: .infinity)), shelf: "")
     do {
       let output = try await transport.putNote(endless)
       Issue.record("putNote sent a time that is no number and read \(output)")

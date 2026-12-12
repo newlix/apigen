@@ -41,8 +41,8 @@ struct APIWireTests {
         try #expect(roundTripped(API.PutDraft.Input.self, #"{"note":{"body":"PutDraft.Input.note.body","due":1797175024026,"edits":[9007199254741019],"flags":[true],"id":"PutDraft.Input.note.id","length":9007199254741009,"limit":9007199254741015,"locked":true,"marks":[9007199254741041],"pinned":true,"revision":9007199254741011,"tags":["PutDraft.Input.note.tags[0]"],"title":"PutDraft.Input.note.title","views":9007199254741037,"words":9007199254741033},"weight":26.333333333333332}"#) == #"{"note":{"body":"PutDraft.Input.note.body","due":1797175024026,"edits":[9007199254741019],"flags":[true],"id":"PutDraft.Input.note.id","length":9007199254741009,"limit":9007199254741015,"locked":true,"marks":[9007199254741041],"pinned":true,"revision":9007199254741011,"tags":["PutDraft.Input.note.tags[0]"],"title":"PutDraft.Input.note.title","views":9007199254741037,"words":9007199254741033},"weight":26.333333333333332}"#, "PutDraft.Input")
         try #expect(roundTripped(API.PutDraft.Output.self, #"{"shelf":{"aliases":["PutDraft.Output.shelf.aliases[0]"],"heights":[58.333333333333336],"labels":["PutDraft.Output.shelf.labels[0]"],"name":"PutDraft.Output.shelf.name","notes":[{"body":"PutDraft.Output.shelf.notes[0].body","due":1797198781029,"edits":[9007199254741025],"flags":[true],"id":"PutDraft.Output.shelf.notes[0].id","length":9007199254741015,"limit":9007199254741021,"locked":true,"marks":[9007199254741047],"pinned":true,"revision":9007199254741017,"tags":["PutDraft.Output.shelf.notes[0].tags[0]"],"title":"PutDraft.Output.shelf.notes[0].title","views":9007199254741043,"words":9007199254741039}],"opened":1797879815115,"rating":56.333333333333336,"rows":[[{"body":"PutDraft.Output.shelf.rows[0][0].body","due":1797642245085,"edits":[9007199254741137],"flags":[true],"id":"PutDraft.Output.shelf.rows[0][0].id","length":9007199254741127,"limit":9007199254741133,"locked":true,"marks":[9007199254741159],"pinned":true,"revision":9007199254741129,"tags":["PutDraft.Output.shelf.rows[0][0].tags[0]"],"title":"PutDraft.Output.shelf.rows[0][0].title","views":9007199254741155,"words":9007199254741151}]],"slots":[{"body":"PutDraft.Output.shelf.slots[0].body","due":1797848139111,"edits":[9007199254741189],"flags":[true],"id":"PutDraft.Output.shelf.slots[0].id","length":9007199254741179,"limit":9007199254741185,"locked":true,"marks":[9007199254741211],"pinned":true,"revision":9007199254741181,"tags":["PutDraft.Output.shelf.slots[0].tags[0]"],"title":"PutDraft.Output.shelf.slots[0].title","views":9007199254741207,"words":9007199254741203}],"top":{"body":"PutDraft.Output.shelf.top.body","due":1797396756054,"edits":[9007199254741075],"flags":[true],"id":"PutDraft.Output.shelf.top.id","length":9007199254741065,"limit":9007199254741071,"locked":true,"marks":[9007199254741097],"pinned":true,"revision":9007199254741067,"tags":["PutDraft.Output.shelf.top.tags[0]"],"title":"PutDraft.Output.shelf.top.title","views":9007199254741093,"words":9007199254741089},"weight":54.333333333333336}}"#) == #"{"shelf":{"aliases":["PutDraft.Output.shelf.aliases[0]"],"heights":[58.333333333333336],"labels":["PutDraft.Output.shelf.labels[0]"],"name":"PutDraft.Output.shelf.name","notes":[{"body":"PutDraft.Output.shelf.notes[0].body","due":1797198781029,"edits":[9007199254741025],"flags":[true],"id":"PutDraft.Output.shelf.notes[0].id","length":9007199254741015,"limit":9007199254741021,"locked":true,"marks":[9007199254741047],"pinned":true,"revision":9007199254741017,"tags":["PutDraft.Output.shelf.notes[0].tags[0]"],"title":"PutDraft.Output.shelf.notes[0].title","views":9007199254741043,"words":9007199254741039}],"opened":1797879815115,"rating":56.333333333333336,"rows":[[{"body":"PutDraft.Output.shelf.rows[0][0].body","due":1797642245085,"edits":[9007199254741137],"flags":[true],"id":"PutDraft.Output.shelf.rows[0][0].id","length":9007199254741127,"limit":9007199254741133,"locked":true,"marks":[9007199254741159],"pinned":true,"revision":9007199254741129,"tags":["PutDraft.Output.shelf.rows[0][0].tags[0]"],"title":"PutDraft.Output.shelf.rows[0][0].title","views":9007199254741155,"words":9007199254741151}]],"slots":[{"body":"PutDraft.Output.shelf.slots[0].body","due":1797848139111,"edits":[9007199254741189],"flags":[true],"id":"PutDraft.Output.shelf.slots[0].id","length":9007199254741179,"limit":9007199254741185,"locked":true,"marks":[9007199254741211],"pinned":true,"revision":9007199254741181,"tags":["PutDraft.Output.shelf.slots[0].tags[0]"],"title":"PutDraft.Output.shelf.slots[0].title","views":9007199254741207,"words":9007199254741203}],"top":{"body":"PutDraft.Output.shelf.top.body","due":1797396756054,"edits":[9007199254741075],"flags":[true],"id":"PutDraft.Output.shelf.top.id","length":9007199254741065,"limit":9007199254741071,"locked":true,"marks":[9007199254741097],"pinned":true,"revision":9007199254741067,"tags":["PutDraft.Output.shelf.top.tags[0]"],"title":"PutDraft.Output.shelf.top.title","views":9007199254741093,"words":9007199254741089},"weight":54.333333333333336}}"#, "PutDraft.Output")
         try #expect(roundTripped(API.ListShelves.Output.self, #"{"last_marker":{},"marker":{},"markers":[{}],"shelves":[{"aliases":["ListShelves.Output.shelves[0].aliases[0]"],"heights":[59.333333333333336],"labels":["ListShelves.Output.shelves[0].labels[0]"],"name":"ListShelves.Output.shelves[0].name","notes":[{"body":"ListShelves.Output.shelves[0].notes[0].body","due":1797206700030,"edits":[9007199254741027],"flags":[true],"id":"ListShelves.Output.shelves[0].notes[0].id","length":9007199254741017,"limit":9007199254741023,"locked":true,"marks":[9007199254741049],"pinned":true,"revision":9007199254741019,"tags":["ListShelves.Output.shelves[0].notes[0].tags[0]"],"title":"ListShelves.Output.shelves[0].notes[0].title","views":9007199254741045,"words":9007199254741041}],"opened":1797887734116,"rating":57.333333333333336,"rows":[[{"body":"ListShelves.Output.shelves[0].rows[0][0].body","due":1797650164086,"edits":[9007199254741139],"flags":[true],"id":"ListShelves.Output.shelves[0].rows[0][0].id","length":9007199254741129,"limit":9007199254741135,"locked":true,"marks":[9007199254741161],"pinned":true,"revision":9007199254741131,"tags":["ListShelves.Output.shelves[0].rows[0][0].tags[0]"],"title":"ListShelves.Output.shelves[0].rows[0][0].title","views":9007199254741157,"words":9007199254741153}]],"slots":[{"body":"ListShelves.Output.shelves[0].slots[0].body","due":1797856058112,"edits":[9007199254741191],"flags":[true],"id":"ListShelves.Output.shelves[0].slots[0].id","length":9007199254741181,"limit":9007199254741187,"locked":true,"marks":[9007199254741213],"pinned":true,"revision":9007199254741183,"tags":["ListShelves.Output.shelves[0].slots[0].tags[0]"],"title":"ListShelves.Output.shelves[0].slots[0].title","views":9007199254741209,"words":9007199254741205}],"top":{"body":"ListShelves.Output.shelves[0].top.body","due":1797404675055,"edits":[9007199254741077],"flags":[true],"id":"ListShelves.Output.shelves[0].top.id","length":9007199254741067,"limit":9007199254741073,"locked":true,"marks":[9007199254741099],"pinned":true,"revision":9007199254741069,"tags":["ListShelves.Output.shelves[0].top.tags[0]"],"title":"ListShelves.Output.shelves[0].top.title","views":9007199254741095,"words":9007199254741091},"weight":55.333333333333336}],"url_path":"ListShelves.Output.url_path"}"#) == #"{"last_marker":{},"marker":{},"markers":[{}],"shelves":[{"aliases":["ListShelves.Output.shelves[0].aliases[0]"],"heights":[59.333333333333336],"labels":["ListShelves.Output.shelves[0].labels[0]"],"name":"ListShelves.Output.shelves[0].name","notes":[{"body":"ListShelves.Output.shelves[0].notes[0].body","due":1797206700030,"edits":[9007199254741027],"flags":[true],"id":"ListShelves.Output.shelves[0].notes[0].id","length":9007199254741017,"limit":9007199254741023,"locked":true,"marks":[9007199254741049],"pinned":true,"revision":9007199254741019,"tags":["ListShelves.Output.shelves[0].notes[0].tags[0]"],"title":"ListShelves.Output.shelves[0].notes[0].title","views":9007199254741045,"words":9007199254741041}],"opened":1797887734116,"rating":57.333333333333336,"rows":[[{"body":"ListShelves.Output.shelves[0].rows[0][0].body","due":1797650164086,"edits":[9007199254741139],"flags":[true],"id":"ListShelves.Output.shelves[0].rows[0][0].id","length":9007199254741129,"limit":9007199254741135,"locked":true,"marks":[9007199254741161],"pinned":true,"revision":9007199254741131,"tags":["ListShelves.Output.shelves[0].rows[0][0].tags[0]"],"title":"ListShelves.Output.shelves[0].rows[0][0].title","views":9007199254741157,"words":9007199254741153}]],"slots":[{"body":"ListShelves.Output.shelves[0].slots[0].body","due":1797856058112,"edits":[9007199254741191],"flags":[true],"id":"ListShelves.Output.shelves[0].slots[0].id","length":9007199254741181,"limit":9007199254741187,"locked":true,"marks":[9007199254741213],"pinned":true,"revision":9007199254741183,"tags":["ListShelves.Output.shelves[0].slots[0].tags[0]"],"title":"ListShelves.Output.shelves[0].slots[0].title","views":9007199254741209,"words":9007199254741205}],"top":{"body":"ListShelves.Output.shelves[0].top.body","due":1797404675055,"edits":[9007199254741077],"flags":[true],"id":"ListShelves.Output.shelves[0].top.id","length":9007199254741067,"limit":9007199254741073,"locked":true,"marks":[9007199254741099],"pinned":true,"revision":9007199254741069,"tags":["ListShelves.Output.shelves[0].top.tags[0]"],"title":"ListShelves.Output.shelves[0].top.title","views":9007199254741095,"words":9007199254741091},"weight":55.333333333333336}],"url_path":"ListShelves.Output.url_path"}"#, "ListShelves.Output")
-        try #expect(roundTripped(API.Ping.Input.self, #"{}"#) == #"{}"#, "Ping.Input")
-        try #expect(roundTripped(API.Ping.Output.self, #"{}"#) == #"{}"#, "Ping.Output")
+        try #expect(roundTripped(API.DropNote.Input.self, #"{"id":"DropNote.Input.id"}"#) == #"{"id":"DropNote.Input.id"}"#, "DropNote.Input")
+        try #expect(roundTripped(API.WhoAmI.Output.self, #"{"name":"WhoAmI.Output.name"}"#) == #"{"name":"WhoAmI.Output.name"}"#, "WhoAmI.Output")
         try #expect(samples().count == 11)
     }
 
@@ -50,46 +50,48 @@ struct APIWireTests {
     /// build does not know: each still decodes, as its zero values.
     @Test func everyTypeReadsAMissingNullOrUnknownKeyAsItsDefaults() throws {
         for json in ["{}", #"{"id":null,"body":null,"pinned":null,"tags":null,"length":null,"revision":null,"limit":null,"edits":null,"title":null,"locked":null,"flags":null,"words":null,"views":null,"marks":null,"due":null}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.Note.self, json)]) == [API.Note()], "Note from \(json)")
+            try #expect(Set([decoded(API.Note.self, json)]) == [API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [])], "Note from \(json)")
         }
         for json in ["{}", #"{"name":null,"notes":null,"top":null,"weight":null,"rating":null,"heights":null,"rows":null,"slots":null,"labels":null,"opened":null,"aliases":null}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.Shelf.self, json)]) == [API.Shelf()], "Shelf from \(json)")
+            try #expect(Set([decoded(API.Shelf.self, json)]) == [API.Shelf(name: "", notes: [], weight: 0, heights: [], rows: [], slots: [])], "Shelf from \(json)")
         }
         for json in ["{}", #"{}"#, Self.unknownKey] {
             try #expect(Set([decoded(API.Extra.self, json)]) == [API.Extra()], "Extra from \(json)")
         }
         for json in ["{}", #"{"code":null,"message":null,"retryAfter":null}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.ErrorBody.self, json)]) == [API.ErrorBody()], "ErrorBody from \(json)")
+            try #expect(Set([decoded(API.ErrorBody.self, json)]) == [API.ErrorBody(code: "", message: "", retryAfter: 0)], "ErrorBody from \(json)")
         }
         for json in ["{}", #"{"note":null,"shelf":null}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.PutNote.Input.self, json)]) == [API.PutNote.Input()], "PutNote.Input from \(json)")
+            try #expect(Set([decoded(API.PutNote.Input.self, json)]) == [API.PutNote.Input(note: API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: []), shelf: "")], "PutNote.Input from \(json)")
         }
         for json in ["{}", #"{"shelf":null}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.PutNote.Output.self, json)]) == [API.PutNote.Output()], "PutNote.Output from \(json)")
+            try #expect(Set([decoded(API.PutNote.Output.self, json)]) == [API.PutNote.Output(shelf: API.Shelf(name: "", notes: [], weight: 0, heights: [], rows: [], slots: []))], "PutNote.Output from \(json)")
         }
         for json in ["{}", #"{"note":null,"weight":null}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.PutDraft.Input.self, json)]) == [API.PutDraft.Input()], "PutDraft.Input from \(json)")
+            try #expect(Set([decoded(API.PutDraft.Input.self, json)]) == [API.PutDraft.Input(note: API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: []), weight: 0)], "PutDraft.Input from \(json)")
         }
         for json in ["{}", #"{"shelf":null}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.PutDraft.Output.self, json)]) == [API.PutDraft.Output()], "PutDraft.Output from \(json)")
+            try #expect(Set([decoded(API.PutDraft.Output.self, json)]) == [API.PutDraft.Output(shelf: API.Shelf(name: "", notes: [], weight: 0, heights: [], rows: [], slots: []))], "PutDraft.Output from \(json)")
         }
         for json in ["{}", #"{"shelves":null,"url_path":null,"marker":null,"last_marker":null,"markers":null}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.ListShelves.Output.self, json)]) == [API.ListShelves.Output()], "ListShelves.Output from \(json)")
+            try #expect(Set([decoded(API.ListShelves.Output.self, json)]) == [API.ListShelves.Output(shelves: [], urlPath: "", marker: API.Extra(), markers: [])], "ListShelves.Output from \(json)")
         }
-        for json in ["{}", #"{}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.Ping.Input.self, json)]) == [API.Ping.Input()], "Ping.Input from \(json)")
+        for json in ["{}", #"{"id":null}"#, Self.unknownKey] {
+            try #expect(Set([decoded(API.DropNote.Input.self, json)]) == [API.DropNote.Input(id: "")], "DropNote.Input from \(json)")
         }
-        for json in ["{}", #"{}"#, Self.unknownKey] {
-            try #expect(Set([decoded(API.Ping.Output.self, json)]) == [API.Ping.Output()], "Ping.Output from \(json)")
+        for json in ["{}", #"{"name":null}"#, Self.unknownKey] {
+            try #expect(Set([decoded(API.WhoAmI.Output.self, json)]) == [API.WhoAmI.Output(name: "")], "WhoAmI.Output from \(json)")
         }
     }
 
-    /// The memberwise init takes no argument or one, the rest defaulting, and
-    /// what it builds is a dictionary key: Hashable, with an Int from the schema's.
-    @Test func aTypeBuiltWithOneArgumentIsAKeyApartFromItsDefaults() {
-        let keys = [API.Note(): "none", API.Note(words: 1): "one"]
-        #expect(keys[API.Note(words: 1)] == "one")
-        #expect(keys[API.Note()] == "none")
+    /// The memberwise init takes each field that is not optional, an optional
+    /// one is nil when it is not given, and what the init builds is a dictionary
+    /// key: Hashable, with an Int from the schema's.
+    @Test func aTypeIsBuiltWithEachArgumentThatIsNotOptionalAndIsAKey() {
+        let keys = [API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: []): "none", API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 1, marks: []): "one"]
+        #expect(keys[API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 1, marks: [])] == "one")
+        #expect(keys[API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [])] == "none")
+        #expect(API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: []).due == nil)
     }
 
     /// A time the app made, finer than a millisecond, is written as the
@@ -102,16 +104,16 @@ struct APIWireTests {
         encoder.dateEncodingStrategy = .iso8601
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let made = API.Note(due: Date(timeIntervalSince1970: 1796976000.1234))
+        let made = API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [], due: Date(timeIntervalSince1970: 1796976000.1234))
         let written = try encoder.encode(made)
         #expect(String(decoding: written, as: UTF8.self).contains(#""due":1796976000123"#))
         #expect(try decoder.decode(API.Note.self, from: written).due == Date(timeIntervalSince1970: 1796976000.123))
-        let pastTheHalf = try encoder.encode(API.Note(due: Date(timeIntervalSince1970: 1796976000.1236)))
+        let pastTheHalf = try encoder.encode(API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [], due: Date(timeIntervalSince1970: 1796976000.1236)))
         #expect(String(decoding: pastTheHalf, as: UTF8.self).contains(#""due":1796976000124"#))
         // a Date holds this one a hair under its millisecond: a writer that drops the fraction writes ...819
         #expect(try roundTripped(API.Note.self, #"{"due":71269749820}"#).contains(#""due":71269749820"#))
-        #expect(try !String(decoding: encoder.encode(API.Note()), as: UTF8.self).contains(#""due""#))
-        #expect(throws: EncodingError.self) { try encoder.encode(API.Note(due: Date(timeIntervalSince1970: .infinity))) }
+        #expect(try !String(decoding: encoder.encode(API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [])), as: UTF8.self).contains(#""due""#))
+        #expect(throws: EncodingError.self) { try encoder.encode(API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [], due: Date(timeIntervalSince1970: .infinity))) }
         for text in [#""tomorrow""#, #""1796976000123""#] {
             #expect(throws: DecodingError.self, "\(text)") { try decoder.decode(API.Note.self, from: Data("{\"due\":\(text)}".utf8)) }
         }

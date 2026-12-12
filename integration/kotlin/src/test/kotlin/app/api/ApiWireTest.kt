@@ -44,8 +44,8 @@ class ApiWireTest {
     assertEquals("PutDraft.Input", sample("PutDraft.Input"), roundTripped(PutDraft.Input.serializer(), sample("PutDraft.Input")))
     assertEquals("PutDraft.Output", sample("PutDraft.Output"), roundTripped(PutDraft.Output.serializer(), sample("PutDraft.Output")))
     assertEquals("ListShelves.Output", sample("ListShelves.Output"), roundTripped(ListShelves.Output.serializer(), sample("ListShelves.Output")))
-    assertEquals("Ping.Input", sample("Ping.Input"), roundTripped(Ping.Input.serializer(), sample("Ping.Input")))
-    assertEquals("Ping.Output", sample("Ping.Output"), roundTripped(Ping.Output.serializer(), sample("Ping.Output")))
+    assertEquals("DropNote.Input", sample("DropNote.Input"), roundTripped(DropNote.Input.serializer(), sample("DropNote.Input")))
+    assertEquals("WhoAmI.Output", sample("WhoAmI.Output"), roundTripped(WhoAmI.Output.serializer(), sample("WhoAmI.Output")))
     assertEquals(11, samples.size)
   }
 
@@ -79,11 +79,11 @@ class ApiWireTest {
     for (json in listOf("{}", "{\"shelves\":null,\"url_path\":null,\"marker\":null,\"last_marker\":null,\"markers\":null}", unknownKey)) {
       assertEquals("ListShelves.Output from $json", ListShelves.Output(), decoded(ListShelves.Output.serializer(), json))
     }
-    for (json in listOf("{}", "{}", unknownKey)) {
-      assertEquals("Ping.Input from $json", Ping.Input, decoded(Ping.Input.serializer(), json))
+    for (json in listOf("{}", "{\"id\":null}", unknownKey)) {
+      assertEquals("DropNote.Input from $json", DropNote.Input(), decoded(DropNote.Input.serializer(), json))
     }
-    for (json in listOf("{}", "{}", unknownKey)) {
-      assertEquals("Ping.Output from $json", Ping.Output, decoded(Ping.Output.serializer(), json))
+    for (json in listOf("{}", "{\"name\":null}", unknownKey)) {
+      assertEquals("WhoAmI.Output from $json", WhoAmI.Output(), decoded(WhoAmI.Output.serializer(), json))
     }
   }
 

@@ -6,7 +6,7 @@
 import Foundation
 
 /// The wire types of Tests/OneRPCTests/Fixtures/. An app type that needs another shape
-/// converts from these.
+/// converts from these. A missing or null key reads as the field's zero value.
 public enum API {
     public struct Note: Codable, Hashable, Sendable {
         public var id: String
@@ -26,20 +26,20 @@ public enum API {
         public var due: Foundation.Date?
 
         public init(
-            id: String = "",
-            body: String = "",
-            pinned: Bool = false,
-            tags: [String] = [],
-            length: Int64 = 0,
-            revision: Int64 = 0,
+            id: String,
+            body: String,
+            pinned: Bool,
+            tags: [String],
+            length: Int64,
+            revision: Int64,
             limit: Int64? = nil,
-            edits: [Int64] = [],
+            edits: [Int64],
             title: String? = nil,
             locked: Bool? = nil,
-            flags: [Bool] = [],
-            words: Int = 0,
+            flags: [Bool],
+            words: Int,
             views: Int? = nil,
-            marks: [Int] = [],
+            marks: [Int],
             due: Foundation.Date? = nil
         ) {
             self.id = id
@@ -92,14 +92,14 @@ public enum API {
         public var aliases: [String?]?
 
         public init(
-            name: String = "",
-            notes: [Note] = [],
+            name: String,
+            notes: [Note],
             top: Note? = nil,
-            weight: Double = 0,
+            weight: Double,
             rating: Double? = nil,
-            heights: [Double] = [],
-            rows: [[Note]] = [],
-            slots: [Note?] = [],
+            heights: [Double],
+            rows: [[Note]],
+            slots: [Note?],
             labels: [String]? = nil,
             opened: Foundation.Date? = nil,
             aliases: [String?]? = nil
@@ -142,9 +142,9 @@ public enum API {
         public var retryAfter: Double
 
         public init(
-            code: String = "",
-            message: String = "",
-            retryAfter: Double = 0
+            code: String,
+            message: String,
+            retryAfter: Double
         ) {
             self.code = code
             self.message = message
@@ -164,8 +164,8 @@ public enum API {
             public var shelf: String
 
             public init(
-                note: Note = .init(),
-                shelf: String = ""
+                note: Note,
+                shelf: String
             ) {
                 self.note = note
                 self.shelf = shelf
@@ -181,7 +181,7 @@ public enum API {
             public var shelf: Shelf
 
             public init(
-                shelf: Shelf = .init()
+                shelf: Shelf
             ) {
                 self.shelf = shelf
             }
@@ -198,8 +198,8 @@ public enum API {
             public var weight: Double
 
             public init(
-                note: Note = .init(),
-                weight: Double = 0
+                note: Note,
+                weight: Double
             ) {
                 self.note = note
                 self.weight = weight
@@ -215,7 +215,7 @@ public enum API {
             public var shelf: Shelf
 
             public init(
-                shelf: Shelf = .init()
+                shelf: Shelf
             ) {
                 self.shelf = shelf
             }
@@ -235,11 +235,11 @@ public enum API {
             public var markers: [Extra]
 
             public init(
-                shelves: [Shelf] = [],
-                urlPath: String = "",
-                marker: Extra = .init(),
+                shelves: [Shelf],
+                urlPath: String,
+                marker: Extra,
                 lastMarker: Extra? = nil,
-                markers: [Extra] = []
+                markers: [Extra]
             ) {
                 self.shelves = shelves
                 self.urlPath = urlPath
@@ -258,13 +258,35 @@ public enum API {
         }
     }
 
-    public enum Ping {
+    public enum DropNote {
         public struct Input: Codable, Hashable, Sendable {
-            public init() {}
-        }
+            public var id: String
 
+            public init(
+                id: String
+            ) {
+                self.id = id
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case id = "id"
+            }
+        }
+    }
+
+    public enum WhoAmI {
         public struct Output: Codable, Hashable, Sendable {
-            public init() {}
+            public var name: String
+
+            public init(
+                name: String
+            ) {
+                self.name = name
+            }
+
+            enum CodingKeys: String, CodingKey {
+                case name = "name"
+            }
         }
     }
 
@@ -273,7 +295,8 @@ public enum API {
 }
 
 extension API.Note {
-    /// A missing or null key reads as the field's zero value.
+    fileprivate static let zero = API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [])
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
@@ -295,7 +318,6 @@ extension API.Note {
         )
     }
 
-    /// Each field as Swift writes it for a type with no time, and each time by encode(time:forKey:).
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(self.id, forKey: .id)
@@ -317,7 +339,8 @@ extension API.Note {
 }
 
 extension API.Shelf {
-    /// A missing or null key reads as the field's zero value.
+    fileprivate static let zero = API.Shelf(name: "", notes: [], weight: 0, heights: [], rows: [], slots: [])
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
@@ -335,7 +358,6 @@ extension API.Shelf {
         )
     }
 
-    /// Each field as Swift writes it for a type with no time, and each time by encode(time:forKey:).
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(self.name, forKey: .name)
@@ -353,7 +375,6 @@ extension API.Shelf {
 }
 
 extension API.ErrorBody {
-    /// A missing or null key reads as the field's zero value.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
@@ -365,49 +386,44 @@ extension API.ErrorBody {
 }
 
 extension API.PutNote.Input {
-    /// A missing or null key reads as the field's zero value.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
-            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .init(),
+            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .zero,
             shelf: c.decodeIfPresent(String.self, forKey: .shelf) ?? ""
         )
     }
 }
 
 extension API.PutNote.Output {
-    /// A missing or null key reads as the field's zero value.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
-            shelf: c.decodeIfPresent(API.Shelf.self, forKey: .shelf) ?? .init()
+            shelf: c.decodeIfPresent(API.Shelf.self, forKey: .shelf) ?? .zero
         )
     }
 }
 
 extension API.PutDraft.Input {
-    /// A missing or null key reads as the field's zero value.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
-            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .init(),
+            note: c.decodeIfPresent(API.Note.self, forKey: .note) ?? .zero,
             weight: c.decodeIfPresent(Double.self, forKey: .weight) ?? 0
         )
     }
 }
 
 extension API.PutDraft.Output {
-    /// A missing or null key reads as the field's zero value.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
-            shelf: c.decodeIfPresent(API.Shelf.self, forKey: .shelf) ?? .init()
+            shelf: c.decodeIfPresent(API.Shelf.self, forKey: .shelf) ?? .zero
         )
     }
 }
 
 extension API.ListShelves.Output {
-    /// A missing or null key reads as the field's zero value.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
@@ -416,6 +432,24 @@ extension API.ListShelves.Output {
             marker: c.decodeIfPresent(API.Extra.self, forKey: .marker) ?? .init(),
             lastMarker: c.decodeIfPresent(API.Extra.self, forKey: .lastMarker),
             markers: c.decodeIfPresent([API.Extra].self, forKey: .markers) ?? []
+        )
+    }
+}
+
+extension API.DropNote.Input {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        )
+    }
+}
+
+extension API.WhoAmI.Output {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            name: c.decodeIfPresent(String.self, forKey: .name) ?? ""
         )
     }
 }
@@ -486,7 +520,7 @@ public struct APIResponse: Hashable, Sendable {
 }
 
 /// Sends one request to the server, its verb, path and body, and returns the answer, whatever the
-/// status; send throws when no answer came.
+/// status; send throws when it has no answer to return.
 public protocol APITransport: Sendable {
     associatedtype Failure: Error
 
@@ -497,8 +531,8 @@ public protocol APITransport: Sendable {
 public enum APICallError<Failure: Error>: Error {
     /// The input is one JSON cannot hold (a Double that is no number); nothing was sent.
     case unwritableInput(method: String, why: String)
-    /// No answer came: what send threw.
-    case notSent(method: String, failure: Failure)
+    /// What send threw. The server may have run the method: a timeout is thrown after the request reached it.
+    case sendFailed(method: String, failure: Failure)
     /// The server answered with another status than 200 and the schema's error body.
     case refused(method: String, status: Int, error: API.ErrorBody)
     /// The body is not JSON of what its status says it holds: a 200's the method's output, another's the error body.
@@ -506,6 +540,9 @@ public enum APICallError<Failure: Error>: Error {
 }
 
 extension APICallError: Equatable where Failure: Equatable {}
+
+/// What the answer of a method with no output is read as: any JSON.
+private struct APINothing: Decodable {}
 
 extension APITransport {
     public func putNote(_ input: API.PutNote.Input) async throws(APICallError<Failure>) -> API.PutNote.Output {
@@ -520,15 +557,23 @@ extension APITransport {
         try await answer(to: .get(name: "ListShelves"), of: "ListShelves")
     }
 
-    public func ping(_ input: API.Ping.Input) async throws(APICallError<Failure>) -> API.Ping.Output {
-        try await answer(to: .post(name: "Ping", body: try body(input, of: "Ping")), of: "Ping")
+    public func ping() async throws(APICallError<Failure>) {
+        let _: APINothing = try await answer(to: .post(name: "Ping", body: Data("{}".utf8)), of: "Ping")
+    }
+
+    public func dropNote(_ input: API.DropNote.Input) async throws(APICallError<Failure>) {
+        let _: APINothing = try await answer(to: .post(name: "DropNote", body: try body(input, of: "DropNote")), of: "DropNote")
+    }
+
+    public func whoAmI() async throws(APICallError<Failure>) -> API.WhoAmI.Output {
+        try await answer(to: .post(name: "WhoAmI", body: Data("{}".utf8)), of: "WhoAmI")
     }
 }
 
 private extension APITransport {
     func answer<Output: Decodable & Sendable>(to request: APIRequest, of method: String) async throws(APICallError<Failure>) -> Output {
         let response: APIResponse
-        do { response = try await send(request) } catch { throw .notSent(method: method, failure: error) }
+        do { response = try await send(request) } catch { throw .sendFailed(method: method, failure: error) }
         guard response.status == 200 else {
             let error: API.ErrorBody = try read(response, of: method)
             throw .refused(method: method, status: response.status, error: error)

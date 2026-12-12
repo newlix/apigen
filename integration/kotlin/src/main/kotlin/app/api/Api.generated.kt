@@ -126,14 +126,22 @@ object ListShelves {
   )
 }
 
-object Ping {
-  @Serializable data object Input
+object DropNote {
+  @Serializable
+  data class Input(
+      @SerialName("id") val id: String = "",
+  )
+}
 
-  @Serializable data object Output
+object WhoAmI {
+  @Serializable
+  data class Output(
+      @SerialName("name") val name: String = "",
+  )
 }
 
 /** What every method's path starts with, relative to the server's base URL. */
-const val API_PATH_PREFIX = "v1/"
+private const val API_PATH_PREFIX = "v1/"
 
 enum class ApiVerb {
   GET,
@@ -151,7 +159,7 @@ data class ApiResponse(val status: Int, val body: String)
 
 /**
  * Sends one request to the server, its verb, path and body, and returns the answer, whatever the
- * status; send throws when no answer came.
+ * status; send throws when it has no answer to return.
  */
 fun interface ApiTransport {
   suspend fun send(request: ApiRequest): ApiResponse
@@ -178,7 +186,6 @@ class ApiUnreadableAnswer(
     cause: IllegalArgumentException,
 ) : ApiCallException("$method's answer is not read from ${response.body}", cause)
 
-// outside answer, where a type parameter's name would hide a struct of the same name
 private val apiErrorBodySerializer = ErrorBody.serializer()
 
 private suspend fun <O> ApiTransport.answer(
@@ -197,7 +204,6 @@ private fun <T> read(response: ApiResponse, method: String, serializer: KSeriali
     try {
       ApiJson.decodeFromString(serializer, response.body)
     } catch (e: IllegalArgumentException) {
-      // a SerializationException is one, and the time serializer refuses a text with one
       throw ApiUnreadableAnswer(method, response, e)
     }
 
@@ -207,6 +213,9 @@ private fun <I> body(input: I, method: String, serializer: KSerializer<I>): Stri
     } catch (e: IllegalArgumentException) {
       throw ApiUnwritableInput(method, e)
     }
+
+/** What the answer of a method with no output is read as: a JSON object, whatever its keys. */
+@Serializable private data object ApiNothing
 
 suspend fun ApiTransport.putNote(input: PutNote.Input): PutNote.Output =
     answer(
@@ -225,9 +234,25 @@ suspend fun ApiTransport.putDraft(input: PutDraft.Input): PutDraft.Output =
 suspend fun ApiTransport.listShelves(): ListShelves.Output =
     answer(ApiRequest(ApiVerb.GET, API_PATH_PREFIX + "ListShelves", null), "ListShelves", ListShelves.Output.serializer())
 
-suspend fun ApiTransport.ping(input: Ping.Input): Ping.Output =
+suspend fun ApiTransport.ping() {
+  answer(
+      ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "Ping", "{}"),
+      "Ping",
+      ApiNothing.serializer(),
+  )
+}
+
+suspend fun ApiTransport.dropNote(input: DropNote.Input) {
+  answer(
+      ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "DropNote", body(input, "DropNote", DropNote.Input.serializer())),
+      "DropNote",
+      ApiNothing.serializer(),
+  )
+}
+
+suspend fun ApiTransport.whoAmI(): WhoAmI.Output =
     answer(
-        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "Ping", body(input, "Ping", Ping.Input.serializer())),
-        "Ping",
-        Ping.Output.serializer(),
+        ApiRequest(ApiVerb.POST, API_PATH_PREFIX + "WhoAmI", "{}"),
+        "WhoAmI",
+        WhoAmI.Output.serializer(),
     )

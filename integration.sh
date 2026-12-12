@@ -9,9 +9,9 @@ mac=$1
 failed=0
 
 wire_tests=4
-client_tests=8
-kotlin_client_tests=9
-server_tests=14
+client_tests=10
+kotlin_client_tests=11
+server_tests=16
 kotlin_reports=TEST-app.api
 server_tests_file=Tests/ServerTests/APIServerTests.swift
 

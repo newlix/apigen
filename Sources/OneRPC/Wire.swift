@@ -65,8 +65,9 @@ let takenNames: Set<String> = [
   "Protocol",
   "Boolean", "Long", "List", "Json", "KSerializer", "SerialName", "Serializable",
   "SerialDescriptor", "PrimitiveSerialDescriptor", "PrimitiveKind", "JsonDecoder", "ApiJson",
-  "ApiTimeSerializer", "ApiTransport", "API_PATH_PREFIX", "APIRequest", "APIVerb", "APIResponse",
-  "APICallError", "ApiRequest", "ApiResponse", "ApiCallException", "ApiRefused",
+  "ApiTimeSerializer", "ApiNothing", "ApiTransport", "API_PATH_PREFIX", "APIRequest", "APIVerb",
+  "APIResponse",
+  "APICallError", "APINothing", "ApiRequest", "ApiResponse", "ApiCallException", "ApiRefused",
   "ApiUnreadableAnswer", "ApiUnwritableInput", "ApiVerb", "IllegalArgumentException", "Exception",
   "Throwable", "GET", "POST", "Input", "Output",
 ]
@@ -82,21 +83,23 @@ struct Schema {
 }
 
 /// Its Input and Output are named "<method>.Input" and "<method>.Output", as the generated files reach them.
+/// One the schema declares with no field is nil: the generated files hold no type for it, the client function
+/// takes no input or returns nothing, and so does the handler's.
 struct Method {
   let name: String
   let call: Call
-  let output: Structure
+  let output: Structure?
 
   enum Call {
     /// A GET, which a cache in front of the server can answer, so it is called signed out.
     case get
-    case post(input: Structure, access: Access)
+    case post(input: Structure?, access: Access)
   }
 
   var structures: [Structure] {
     switch call {
-    case .get: [output]
-    case .post(let input, _): [input, output]
+    case .get: [output].compactMap(\.self)
+    case .post(let input, _): [input, output].compactMap(\.self)
     }
   }
 }
@@ -247,6 +250,7 @@ private func method(_ declared: MethodDeclaration, walk: inout Walk) -> Method? 
   }
   let input = declared.input.map { walk.structure(ofAMethods: $0) }
   let output = declared.output.map { walk.structure(ofAMethods: $0) }
+  let held = { (structure: Structure) in structure.fields.isEmpty ? nil : structure }
   if output == nil {
     walk.refuse(
       "\(name) declares no struct Output; a method's answer is written struct Output { … } inside it, with no fields when it answers nothing",
@@ -259,7 +263,7 @@ private func method(_ declared: MethodDeclaration, walk: inout Walk) -> Method? 
         "\(name) is a Get, which is sent with no body, and declares struct Input; take the Input out, or write enum \(name): SignedOut",
         file: declared.file, line: written.line)
     }
-    return output.map { Method(name: name, call: .get, output: $0) }
+    return output.map { Method(name: name, call: .get, output: held($0)) }
   case .signedIn, .signedOut:
     guard let input else {
       walk.refuse(
@@ -268,7 +272,9 @@ private func method(_ declared: MethodDeclaration, walk: inout Walk) -> Method? 
       return nil
     }
     let access: Access = declared.marker == .signedIn ? .signedIn : .signedOut
-    return output.map { Method(name: name, call: .post(input: input, access: access), output: $0) }
+    return output.map {
+      Method(name: name, call: .post(input: held(input), access: access), output: held($0))
+    }
   case nil:
     return nil
   }

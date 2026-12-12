@@ -238,13 +238,24 @@ struct IntegrationTests {
     let hasSignedIn = methods.contains {
       if case .post(_, .signedIn) = $0.call { true } else { false }
     }
-    let takesNothing = methods.contains {
-      if case .post(let input, _) = $0.call { input.fields.isEmpty } else { false }
+    let shapes = Set(
+      methods.compactMap { method in
+        if case .post(let input, _) = method.call {
+          "\(input == nil ? "no " : "")input, \(method.output == nil ? "no " : "")output"
+        } else {
+          nil
+        }
+      })
+    let takesWhoCallsAlone = methods.contains {
+      if case .post(nil, .signedIn) = $0.call { true } else { false }
     }
     #expect(hasGet, "no integration method is a get")
     #expect(hasSignedOut, "no integration method is a signed-out post")
     #expect(hasSignedIn, "no integration method is a signed-in post")
-    #expect(takesNothing, "no integration method takes an Input with no fields")
+    #expect(
+      shapes == ["input, output", "input, no output", "no input, output", "no input, no output"],
+      "the integration posts do not hold each of the four shapes of a method")
+    #expect(takesWhoCallsAlone, "no signed-in integration method takes an Input with no fields")
     #expect(
       try integrationSchema().errorBody == "ErrorBody",
       "the integration schema's error body is not the struct named ErrorBody")
@@ -261,7 +272,7 @@ struct IntegrationTests {
           "try #expect(roundTripped(API.\(name).self, \(text)) == \(text), \"\(name)\")\n"))
       #expect(
         swift.contains(
-          "try #expect(Set([decoded(API.\(name).self, json)]) == [API.\(name)()], \"\(name) from \\(json)\")\n"
+          "try #expect(Set([decoded(API.\(name).self, json)]) == [\(try wire.swiftBuilt(structure))], \"\(name) from \\(json)\")\n"
         ))
       #expect(
         kotlin.contains(
@@ -269,21 +280,30 @@ struct IntegrationTests {
         ))
       #expect(kotlin.contains("decoded(\(name).serializer(), json))\n"))
     }
+    let note =
+      #"API.Note(id: "", body: "", pinned: false, tags: [], length: 0, revision: 0, edits: [], flags: [], words: 0, marks: [])"#
+    let one = note.replacing("words: 0", with: "words: 1")
+    let due = { (seconds: String) in
+      note.replacing(")", with: ", due: Date(timeIntervalSince1970: \(seconds)))")
+    }
     for line in [
       "try #expect(samples().count == 11)",
+      #"== [API.PutNote.Input(note: \#(note), shelf: "")], "PutNote.Input from \(json)")"#,
+      #"== [API.Extra()], "Extra from \(json)")"#,
+      "#expect(\(note).due == nil)",
       "        let url = URL(fileURLWithPath: #filePath)\n            "
         + String(repeating: ".deletingLastPathComponent()", count: 5) + "\n",
       "\nimport App\n",
       ##"#"{"code":null,"message":null,"retryAfter":null}"#"##,
-      #"let keys = [API.Note(): "none", API.Note(words: 1): "one"]"#,
-      "let made = API.Note(due: Date(timeIntervalSince1970: 1796976000.1234))",
+      #"let keys = [\#(note): "none", \#(one): "one"]"#,
+      "let made = \(due("1796976000.1234"))",
       ##"#expect(String(decoding: written, as: UTF8.self).contains(#""due":1796976000123"#))"##,
       "#expect(try decoder.decode(API.Note.self, from: written).due == Date(timeIntervalSince1970: 1796976000.123))",
       ##"#expect(try roundTripped(API.Note.self, #"{"due":71269749820}"#).contains(#""due":71269749820"#))"##,
       "decoder.dateDecodingStrategy = .iso8601",
       "encoder.dateEncodingStrategy = .iso8601",
-      ##"#expect(try !String(decoding: encoder.encode(API.Note()), as: UTF8.self).contains(#""due""#))"##,
-      "#expect(throws: EncodingError.self) { try encoder.encode(API.Note(due: Date(timeIntervalSince1970: .infinity))) }",
+      ##"#expect(try !String(decoding: encoder.encode(\##(note)), as: UTF8.self).contains(#""due""#))"##,
+      "#expect(throws: EncodingError.self) { try encoder.encode(\(due(".infinity"))) }",
       ##"for text in [#""tomorrow""#, #""1796976000123""#] {"##,
     ] {
       #expect(swift.contains(line), "APIWireTests.swift has no \(line)")

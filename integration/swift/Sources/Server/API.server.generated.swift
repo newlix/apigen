@@ -13,7 +13,7 @@ public protocol APISignedOutHandler: Sendable {
 
     func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output
     func listShelves() async throws(Failure) -> API.ListShelves.Output
-    func ping(_ input: API.Ping.Input) async throws(Failure) -> API.Ping.Output
+    func ping() async throws(Failure)
 }
 
 /// The methods of a signed-in caller, each given who calls.
@@ -24,6 +24,8 @@ public protocol APISignedInHandler: Sendable {
     associatedtype Failure: APIFailure
 
     func putNote(_ input: API.PutNote.Input, as identity: Identity) async throws(Failure) -> API.PutNote.Output
+    func dropNote(_ input: API.DropNote.Input, as identity: Identity) async throws(Failure)
+    func whoAmI(as identity: Identity) async throws(Failure) -> API.WhoAmI.Output
 }
 
 /// A request apiAnswer answers itself, with neither a handler's output nor what one threw, and why.
@@ -82,7 +84,7 @@ extension APIAnswer.Outcome: Equatable where Failure: Equatable {}
 /// The answer to one request, whatever comes of it: 200 and the JSON of the method's output, its keys sorted,
 /// from the handler the request names; the status and the JSON of the body of what was thrown; or, for a request
 /// it answers itself, an APIUnanswered's status and the JSON of Failure.body(of:). identity is called for a
-/// signed-in method alone, before its input is read.
+/// signed-in method alone, before its input is read, and its closure is written { () async throws(Failure) in … }.
 public func apiAnswer<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandler>(
     to request: APIRequest, signedOut: SignedOut, signedIn: SignedIn, identity: () async throws(SignedIn.Failure) -> SignedIn.Identity, isolation: isolated (any Actor)? = #isolation
 ) async -> APIAnswer<SignedIn.Failure> where SignedOut.Failure == SignedIn.Failure {
@@ -109,11 +111,25 @@ public func apiAnswer<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandl
             let response = APIResponse(status: 200, body: try Failed.output(output, of: "ListShelves"))
             return APIAnswer(response: response, outcome: .output(method: "ListShelves"), unwritableErrorBody: nil)
         case .post(name: "Ping", let body):
-            let input: API.Ping.Input = try Failed.input(body, of: "Ping")
-            let output: API.Ping.Output
-            do { output = try await signedOut.ping(input) } catch { throw .failed(method: "Ping", error) }
-            let response = APIResponse(status: 200, body: try Failed.output(output, of: "Ping"))
+            let _: APINothing = try Failed.input(body, of: "Ping")
+            do { try await signedOut.ping() } catch { throw .failed(method: "Ping", error) }
+            let response = APIResponse(status: 200, body: Data("{}".utf8))
             return APIAnswer(response: response, outcome: .output(method: "Ping"), unwritableErrorBody: nil)
+        case .post(name: "DropNote", let body):
+            let caller: SignedIn.Identity
+            do { caller = try await identity() } catch { throw .failed(method: "DropNote", error) }
+            let input: API.DropNote.Input = try Failed.input(body, of: "DropNote")
+            do { try await signedIn.dropNote(input, as: caller) } catch { throw .failed(method: "DropNote", error) }
+            let response = APIResponse(status: 200, body: Data("{}".utf8))
+            return APIAnswer(response: response, outcome: .output(method: "DropNote"), unwritableErrorBody: nil)
+        case .post(name: "WhoAmI", let body):
+            let caller: SignedIn.Identity
+            do { caller = try await identity() } catch { throw .failed(method: "WhoAmI", error) }
+            let _: APINothing = try Failed.input(body, of: "WhoAmI")
+            let output: API.WhoAmI.Output
+            do { output = try await signedIn.whoAmI(as: caller) } catch { throw .failed(method: "WhoAmI", error) }
+            let response = APIResponse(status: 200, body: try Failed.output(output, of: "WhoAmI"))
+            return APIAnswer(response: response, outcome: .output(method: "WhoAmI"), unwritableErrorBody: nil)
         case .get(name: "PutNote"):
             throw .unanswered(.wrongVerb(method: "PutNote", allowed: .post))
         case .get(name: "PutDraft"):
@@ -122,6 +138,10 @@ public func apiAnswer<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandl
             throw .unanswered(.wrongVerb(method: "ListShelves", allowed: .get))
         case .get(name: "Ping"):
             throw .unanswered(.wrongVerb(method: "Ping", allowed: .post))
+        case .get(name: "DropNote"):
+            throw .unanswered(.wrongVerb(method: "DropNote", allowed: .post))
+        case .get(name: "WhoAmI"):
+            throw .unanswered(.wrongVerb(method: "WhoAmI", allowed: .post))
         case .get(let name), .post(let name, _):
             throw .unanswered(.noSuchMethod(name: name))
         }
@@ -129,6 +149,9 @@ public func apiAnswer<SignedOut: APISignedOutHandler, SignedIn: APISignedInHandl
         return error.answer
     }
 }
+
+/// What the body of a method with no input is read as.
+private struct APINothing: Decodable {}
 
 private enum APIAnswerError<Failure: APIFailure>: Error {
     case unanswered(APIUnanswered)
@@ -154,7 +177,6 @@ private enum APIAnswerError<Failure: APIFailure>: Error {
             let response = APIResponse(status: status, body: try encoder.encode(body))
             return APIAnswer(response: response, outcome: outcome, unwritableErrorBody: nil)
         } catch {
-            // the error body holds a number JSON cannot write: {} reads as the error body with no field set
             let response = APIResponse(status: 500, body: Data("{}".utf8))
             return APIAnswer(response: response, outcome: outcome, unwritableErrorBody: "\(error)")
         }

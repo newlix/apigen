@@ -1,3 +1,5 @@
+/// An error body that holds a number JSON cannot write is answered {}, which reads as the error body with no field
+/// set.
 func serverText(
   methods: [Method], errorBody: String, apiModule: String, schemaFolder: String
 ) -> String {
@@ -8,40 +10,50 @@ func serverText(
   for method in methods {
     let function = swiftName(lowercasingFirst(method.name))
     let name = method.name
-    let handled = { (output: String, call: String) in
-      """
-                  let output: API.\(output)
-                  do { output = try await \(call) } catch { throw .failed(method: "\(name)", error) }
-                  let response = APIResponse(status: 200, body: try Failed.output(output, of: "\(name)"))
-                  return APIAnswer(response: response, outcome: .output(method: "\(name)"), unwritableErrorBody: nil)
+    let returned = method.output.map { " -> API.\($0.name)" } ?? ""
+    // a method with no output is answered {}, the JSON of a type with no field
+    let handled = { (call: String) in
+      let (declared, bound, body) =
+        method.output.map {
+          (
+            "            let output: API.\($0.name)\n", "output = ",
+            "try Failed.output(output, of: \"\(name)\")"
+          )
+        } ?? ("", "", "Data(\"{}\".utf8)")
+      return """
+        \(declared)            do { \(bound)try await \(call) } catch { throw .failed(method: "\(name)", error) }
+                    let response = APIResponse(status: 200, body: \(body))
+                    return APIAnswer(response: response, outcome: .output(method: "\(name)"), unwritableErrorBody: nil)
 
-      """
+        """
     }
-    let output = method.output.name
     switch method.call {
     case .get:
-      signedOut += "    func \(function)() async throws(Failure) -> API.\(output)\n"
+      signedOut += "    func \(function)() async throws(Failure)\(returned)\n"
       answers += "        case .get(name: \"\(name)\"):\n"
-      answers += handled(output, "signedOut.\(function)()")
+      answers += handled("signedOut.\(function)()")
       wrongVerbs += "        case .post(name: \"\(name)\", _):\n"
       wrongVerbs +=
         "            throw .unanswered(.wrongVerb(method: \"\(name)\", allowed: .get))\n"
     case .post(let input, let access):
-      let input = input.name
       answers += "        case .post(name: \"\(name)\", let body):\n"
-      let read = "            let input: API.\(input) = try Failed.input(body, of: \"\(name)\")\n"
+      // a method with no input reads its body as a type with no field: any JSON, and a body that is no JSON is
+      // unreadable input
+      let read =
+        "            let \(input.map { "input: API.\($0.name)" } ?? "_: APINothing") = try Failed.input(body, of: \"\(name)\")\n"
+      let (parameter, argument) = input.map { ("_ input: API.\($0.name)", "input") } ?? ("", "")
       switch access {
       case .signedOut:
-        signedOut +=
-          "    func \(function)(_ input: API.\(input)) async throws(Failure) -> API.\(output)\n"
-        answers += read + handled(output, "signedOut.\(function)(input)")
+        signedOut += "    func \(function)(\(parameter)) async throws(Failure)\(returned)\n"
+        answers += read + handled("signedOut.\(function)(\(argument))")
       case .signedIn:
+        let comma = input == nil ? "" : ", "
         signedIn +=
-          "    func \(function)(_ input: API.\(input), as identity: Identity) async throws(Failure) -> API.\(output)\n"
+          "    func \(function)(\(parameter)\(comma)as identity: Identity) async throws(Failure)\(returned)\n"
         answers += "            let caller: SignedIn.Identity\n"
         answers +=
           "            do { caller = try await identity() } catch { throw .failed(method: \"\(name)\", error) }\n"
-        answers += read + handled(output, "signedIn.\(function)(input, as: caller)")
+        answers += read + handled("signedIn.\(function)(\(argument)\(comma)as: caller)")
       }
       wrongVerbs += "        case .get(name: \"\(name)\"):\n"
       wrongVerbs +=
@@ -95,6 +107,7 @@ func serverText(
   let oneFailure =
     signedOut.isEmpty || signedIn.isEmpty ? "" : " where SignedOut.Failure == SignedIn.Failure"
   let hasPost = methods.contains { if case .post = $0.call { true } else { false } }
+  let takesNothing = methods.contains { if case .post(nil, _) = $0.call { true } else { false } }
   out += """
     /// A request apiAnswer answers itself, with neither a handler's output nor what one threw, and why.
     public enum APIUnanswered: Hashable, Sendable {
@@ -151,7 +164,7 @@ func serverText(
 
     /// The answer to one request, whatever comes of it: 200 and the JSON of the method's output, its keys sorted,
     /// from the handler the request names; the status and the JSON of the body of what was thrown; or, for a request
-    /// it answers itself, an APIUnanswered's status and the JSON of Failure.body(of:).\(signedIn.isEmpty ? "" : " identity is called for a\n/// signed-in method alone, before its input is read.")
+    /// it answers itself, an APIUnanswered's status and the JSON of Failure.body(of:).\(signedIn.isEmpty ? "" : " identity is called for a\n/// signed-in method alone, before its input is read, and its closure is written { () async throws(Failure) in … }.")
     public func apiAnswer<\(generics.joined(separator: ", "))>(
         to request: APIRequest, \(handlers.joined(separator: ", "))
     ) async -> APIAnswer<\(failure)>\(oneFailure) {
@@ -166,7 +179,7 @@ func serverText(
         }
     }
 
-    private enum APIAnswerError<Failure: APIFailure>: Error {
+    \(takesNothing ? serverNothing : "")private enum APIAnswerError<Failure: APIFailure>: Error {
         case unanswered(APIUnanswered)
         case failed(method: String, Failure)
 
@@ -190,7 +203,6 @@ func serverText(
                 let response = APIResponse(status: status, body: try encoder.encode(body))
                 return APIAnswer(response: response, outcome: outcome, unwritableErrorBody: nil)
             } catch {
-                // the error body holds a number JSON cannot write: {} reads as the error body with no field set
                 let response = APIResponse(status: 500, body: Data("{}".utf8))
                 return APIAnswer(response: response, outcome: outcome, unwritableErrorBody: "\\(error)")
             }
@@ -222,3 +234,10 @@ private let serverInput = #"""
 
 
   """#
+
+private let serverNothing = """
+  /// What the body of a method with no input is read as.
+  private struct APINothing: Decodable {}
+
+
+  """

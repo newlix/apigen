@@ -78,6 +78,22 @@ enum Ping: SignedOut {
   struct Output {}
 }
 
+enum DropNote: SignedIn {
+  struct Input {
+    var id: String
+  }
+
+  struct Output {}
+}
+
+enum WhoAmI: SignedIn {
+  struct Input {}
+
+  struct Output {
+    var name: String
+  }
+}
+
 struct ErrorBody: Error {
   var code: String
   var message: String

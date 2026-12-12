@@ -33,14 +33,15 @@ private func swiftType(_ type: Wire, structPrefix: String = "") -> String {
   }
 }
 
-private func swiftDefault(_ type: FieldType) -> String {
+/// What a missing or null key reads as, and nil for a field whose type is optional.
+private func swiftZero(_ type: FieldType, emptyStructures: Set<String>) -> String? {
   switch type {
   case .value(.string): "\"\""
   case .value(.bool): "false"
   case .value(.int), .value(.int64), .value(.double): "0"
   case .value(.list): "[]"
-  case .value(.optional), .time: "nil"
-  case .value(.structure): ".init()"
+  case .value(.optional), .time: nil
+  case .value(.structure(let name)): emptyStructures.contains(name) ? ".init()" : ".zero"
   }
 }
 
@@ -52,22 +53,19 @@ func swiftText(_ schema: Schema, pathPrefix: String, schemaFolder: String) -> St
     import Foundation
 
     /// The wire types of \(schemaFolder). An app type that needs another shape
-    /// converts from these.
+    /// converts from these. A missing or null key reads as the field's zero value.
     public enum API {
 
     """
   for structure in schema.shared {
     out += declaration(of: structure, named: structure.name, indent: "    ") + "\n"
   }
-  for method in schema.methods {
-    out += "    public enum \(method.name) {\n"
-    switch method.call {
-    case .get: break
-    case .post(let input, _):
-      out += declaration(of: input, named: "Input", indent: "        ") + "\n"
+  for method in schema.methods where !method.structures.isEmpty {
+    let declarations = method.structures.map {
+      declaration(
+        of: $0, named: String($0.name.dropFirst(method.name.count + 1)), indent: "        ")
     }
-    out += declaration(of: method.output, named: "Output", indent: "        ")
-    out += "    }\n\n"
+    out += "    public enum \(method.name) {\n" + declarations.joined(separator: "\n") + "    }\n\n"
   }
   out += """
         /// What every method's path starts with, relative to the server's base URL.
@@ -76,8 +74,14 @@ func swiftText(_ schema: Schema, pathPrefix: String, schemaFolder: String) -> St
 
 
     """
+  let emptyStructures = Set(structures.filter(\.fields.isEmpty).map(\.name))
+  let heldBare = Set(
+    structures.flatMap(\.fields).compactMap { field in
+      if case .value(.structure(let name)) = field.type { name } else { nil }
+    })
   for structure in structures where !structure.fields.isEmpty {
-    out += coding(of: structure)
+    out += coding(
+      of: structure, hasZero: heldBare.contains(structure.name), emptyStructures: emptyStructures)
   }
   if structures.contains(where: \.hasTime) {
     out += swiftTimeCoding
@@ -97,8 +101,10 @@ private func declaration(of structure: Structure, named name: String, indent: St
   out += "\n\(indent)    public init(\n"
   for (index, field) in structure.fields.enumerated() {
     let comma = index == structure.fields.count - 1 ? "" : ","
-    out +=
-      "\(indent)        \(escapedName(field)): \(swiftType(field.type)) = \(swiftDefault(field.type))\(comma)\n"
+    // an optional's alone defaults, as in the init Swift writes: a field added to the schema is an argument
+    // every construction site gives
+    let initial = swiftZero(field.type, emptyStructures: []) == nil ? " = nil" : ""
+    out += "\(indent)        \(escapedName(field)): \(swiftType(field.type))\(initial)\(comma)\n"
   }
   out += "\(indent)    ) {\n"
   for field in structure.fields {
@@ -111,9 +117,18 @@ private func declaration(of structure: Structure, named name: String, indent: St
   return out + "\(indent)    }\n\(indent)}\n"
 }
 
-private func coding(of structure: Structure) -> String {
+/// hasZero for a struct a field holds bare, whose missing key reads as its zero: private to the file, so the app
+/// builds the type with each argument.
+private func coding(of structure: Structure, hasZero: Bool, emptyStructures: Set<String>) -> String
+{
   var out = "extension API.\(structure.name) {\n"
-  out += "    /// A missing or null key reads as the field's zero value.\n"
+  if hasZero {
+    let arguments = structure.fields.compactMap { field in
+      swiftZero(field.type, emptyStructures: emptyStructures).map { "\(label(field)): \($0)" }
+    }
+    out +=
+      "    fileprivate static let zero = API.\(structure.name)(\(arguments.joined(separator: ", ")))\n\n"
+  }
   out += "    public init(from decoder: Decoder) throws {\n"
   out += "        let c = try decoder.container(keyedBy: CodingKeys.self)\n        try self.init(\n"
   for (index, field) in structure.fields.enumerated() {
@@ -124,21 +139,17 @@ private func coding(of structure: Structure) -> String {
     case .time:
       out += "c.time(forKey: \(key))"
     case .value(let value):
-      switch value {
-      case .optional(let inner):
-        out += "c.decodeIfPresent(\(swiftType(inner, structPrefix: "API.")).self, forKey: \(key))"
-      case .string, .bool, .int, .int64, .double, .structure, .list:
-        let type = swiftType(value, structPrefix: "API.")
-        out += "c.decodeIfPresent(\(type).self, forKey: \(key)) ?? \(swiftDefault(field.type))"
-      }
+      let zero = swiftZero(field.type, emptyStructures: emptyStructures).map { " ?? " + $0 } ?? ""
+      let read = if case .optional(let inner) = value { inner } else { value }
+      out +=
+        "c.decodeIfPresent(\(swiftType(read, structPrefix: "API.")).self, forKey: \(key))\(zero)"
     }
     out += comma + "\n"
   }
   out += "        )\n    }\n"
   if structure.hasTime {
-    out +=
-      "\n    /// Each field as Swift writes it for a type with no time, and each time by encode(time:forKey:).\n"
-    out += "    public func encode(to encoder: Encoder) throws {\n"
+    // each field as Swift writes it for a type with no time, and each time by encode(time:forKey:)
+    out += "\n    public func encode(to encoder: Encoder) throws {\n"
     out += "        var c = encoder.container(keyedBy: CodingKeys.self)\n"
     for field in structure.fields {
       let key = ".\(escapedName(field))"
@@ -233,7 +244,7 @@ private func clientTypes(errorBody: String) -> String {
   }
 
   /// Sends one request to the server, its verb, path and body, and returns the answer, whatever the
-  /// status; send throws when no answer came.
+  /// status; send throws when it has no answer to return.
   public protocol APITransport: Sendable {
       associatedtype Failure: Error
 
@@ -244,8 +255,8 @@ private func clientTypes(errorBody: String) -> String {
   public enum APICallError<Failure: Error>: Error {
       /// The input is one JSON cannot hold (a Double that is no number); nothing was sent.
       case unwritableInput(method: String, why: String)
-      /// No answer came: what send threw.
-      case notSent(method: String, failure: Failure)
+      /// What send threw. The server may have run the method: a timeout is thrown after the request reached it.
+      case sendFailed(method: String, failure: Failure)
       /// The server answered with another status than 200 and the schema's error body.
       case refused(method: String, status: Int, error: API.\#(errorBody))
       /// The body is not JSON of what its status says it holds: a 200's the method's output, another's the error body.
@@ -262,7 +273,7 @@ private func clientAnswer(errorBody: String) -> String {
   #"""
       func answer<Output: Decodable & Sendable>(to request: APIRequest, of method: String) async throws(APICallError<Failure>) -> Output {
           let response: APIResponse
-          do { response = try await send(request) } catch { throw .notSent(method: method, failure: error) }
+          do { response = try await send(request) } catch { throw .sendFailed(method: method, failure: error) }
           guard response.status == 200 else {
               let error: API.\#(errorBody) = try read(response, of: method)
               throw .refused(method: method, status: response.status, error: error)
@@ -295,27 +306,43 @@ private let clientBody = #"""
 
   """#
 
+/// A method with no output reads its answer as a type with no field: any JSON is read, and a body that is no JSON
+/// is an unreadable answer.
+private let clientNothing = """
+  /// What the answer of a method with no output is read as: any JSON.
+  private struct APINothing: Decodable {}
+
+
+  """
+
 private func client(methods: [Method], errorBody: String) -> String {
   var out = clientTypes(errorBody: errorBody)
+  if methods.contains(where: { $0.output == nil }) {
+    out += clientNothing
+  }
   out += "extension APITransport {\n"
   for (index, method) in methods.enumerated() {
     if index > 0 {
       out += "\n"
     }
     let function = swiftName(lowercasingFirst(method.name))
-    let thrown = "async throws(APICallError<Failure>)"
     let name = method.name
-    let output = method.output.name
-    switch method.call {
-    case .get:
-      out += "    public func \(function)() \(thrown) -> API.\(output) {\n"
-      out += "        try await answer(to: .get(name: \"\(name)\"), of: \"\(name)\")\n    }\n"
-    case .post(let input, _):
-      out +=
-        "    public func \(function)(_ input: API.\(input.name)) \(thrown) -> API.\(output) {\n"
-      out +=
-        "        try await answer(to: .post(name: \"\(name)\", body: try body(input, of: \"\(name)\")), of: \"\(name)\")\n    }\n"
-    }
+    let (parameter, request): (String, String) =
+      switch method.call {
+      case .get: ("", ".get(name: \"\(name)\")")
+      case .post(let input?, _):
+        (
+          "_ input: API.\(input.name)",
+          ".post(name: \"\(name)\", body: try body(input, of: \"\(name)\"))"
+        )
+      // what a type with no field is written as
+      case .post(nil, _): ("", ".post(name: \"\(name)\", body: Data(\"{}\".utf8))")
+      }
+    let (returned, read) =
+      method.output.map { (" -> API.\($0.name)", "") } ?? ("", "let _: APINothing = ")
+    out +=
+      "    public func \(function)(\(parameter)) async throws(APICallError<Failure>)\(returned) {\n"
+    out += "        \(read)try await answer(to: \(request), of: \"\(name)\")\n    }\n"
   }
   return out + "}\n\nprivate extension APITransport {\n" + clientAnswer(errorBody: errorBody)
     + clientBody + "}\n"

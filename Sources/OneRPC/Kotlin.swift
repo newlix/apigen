@@ -42,6 +42,9 @@ let kotlinKeywords: Set<String> = [
   "while",
 ]
 
+/// The error body's serializer is a property outside answer, where a type parameter's name would hide a struct of
+/// the same name. read catches IllegalArgumentException: a SerializationException is one, and the time serializer
+/// refuses a text with one.
 func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFolder: String)
   -> String
 {
@@ -97,19 +100,18 @@ func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFol
     out += declaration(of: structure, named: structure.name, indent: "", empty: emptyStructures)
     out += "\n"
   }
-  for method in methods {
-    out += "object \(method.name) {\n"
-    switch method.call {
-    case .get: break
-    case .post(let input, _):
-      out += declaration(of: input, named: "Input", indent: "  ", empty: emptyStructures) + "\n"
+  for method in methods where !method.structures.isEmpty {
+    let declarations = method.structures.map {
+      declaration(
+        of: $0, named: String($0.name.dropFirst(method.name.count + 1)), indent: "  ",
+        empty: emptyStructures)
     }
-    out += declaration(of: method.output, named: "Output", indent: "  ", empty: emptyStructures)
-    out += "}\n\n"
+    out += "object \(method.name) {\n" + declarations.joined(separator: "\n") + "}\n\n"
   }
+  let answersNothing = methods.contains { $0.output == nil }
   out += """
     /** What every method's path starts with, relative to the server's base URL. */
-    const val API_PATH_PREFIX = "\(pathPrefix)"
+    private const val API_PATH_PREFIX = "\(pathPrefix)"
 
     enum class ApiVerb {
       GET,
@@ -127,7 +129,7 @@ func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFol
 
     /**
      * Sends one request to the server, its verb, path and body, and returns the answer, whatever the
-     * status; send throws when no answer came.
+     * status; send throws when it has no answer to return.
      */
     fun interface ApiTransport {
       suspend fun send(request: ApiRequest): ApiResponse
@@ -154,7 +156,6 @@ func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFol
         cause: IllegalArgumentException,
     ) : ApiCallException("$method's answer is not read from ${response.body}", cause)
 
-    // outside answer, where a type parameter's name would hide a struct of the same name
     private val apiErrorBodySerializer = \(schema.errorBody).serializer()
 
     private suspend fun <O> ApiTransport.answer(
@@ -173,7 +174,6 @@ func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFol
         try {
           ApiJson.decodeFromString(serializer, response.body)
         } catch (e: IllegalArgumentException) {
-          // a SerializationException is one, and the time serializer refuses a text with one
           throw ApiUnreadableAnswer(method, response, e)
         }
 
@@ -185,23 +185,42 @@ func kotlinText(_ schema: Schema, package: String, pathPrefix: String, schemaFol
         }
 
     """
+  if answersNothing {
+    out += """
+
+      /** What the answer of a method with no output is read as: a JSON object, whatever its keys. */
+      @Serializable private data object ApiNothing
+
+      """
+  }
   for method in methods {
     let function = kotlinName(lowercasingFirst(method.name))
     let path = "API_PATH_PREFIX + \"\(method.name)\""
     let name = method.name
-    let output = method.output.name
-    switch method.call {
-    case .get:
-      out += "\nsuspend fun ApiTransport.\(function)(): \(output) =\n"
-      out +=
-        "    answer(ApiRequest(ApiVerb.GET, \(path), null), \"\(name)\", \(output).serializer())\n"
-    case .post(let input, _):
-      out += "\nsuspend fun ApiTransport.\(function)(input: \(input.name)): \(output) =\n"
-      out += "    answer(\n"
-      out +=
-        "        ApiRequest(ApiVerb.POST, \(path), body(input, \"\(name)\", \(input.name).serializer())),\n"
-      out += "        \"\(name)\",\n        \(output).serializer(),\n    )\n"
+    let serializer = "\(method.output?.name ?? "ApiNothing").serializer()"
+    // a method with no output is a block that returns Unit, its call two spaces in
+    let (returned, pad, close) =
+      method.output.map { (": \($0.name) =", "    ", "") } ?? (" {", "  ", "}\n")
+    let posted = { (body: String) in
+      """
+      \(pad)answer(
+      \(pad)    ApiRequest(ApiVerb.POST, \(path), \(body)),
+      \(pad)    "\(name)",
+      \(pad)    \(serializer),
+      \(pad))
+
+      """
     }
+    let (parameter, call) =
+      switch method.call {
+      case .get:
+        ("", "\(pad)answer(ApiRequest(ApiVerb.GET, \(path), null), \"\(name)\", \(serializer))\n")
+      case .post(let input?, _):
+        ("input: \(input.name)", posted("body(input, \"\(name)\", \(input.name).serializer())"))
+      // the JSON of a type with no field
+      case .post(nil, _): ("", posted("\"{}\""))
+      }
+    out += "\nsuspend fun ApiTransport.\(function)(\(parameter))\(returned)\n\(call)\(close)"
   }
   return out
 }

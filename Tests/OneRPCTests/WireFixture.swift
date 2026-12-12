@@ -123,6 +123,27 @@ struct WireFixture {
     "{" + structure.fields.map { "\"\($0.jsonName)\":null" }.joined(separator: ",") + "}"
   }
 
+  /// The Swift type built by its init with each argument that is not optional, its zero value, and those of
+  /// setting, optional ones too, each the value given.
+  func swiftBuilt(_ structure: Structure, setting: [String: String] = [:]) throws -> String {
+    var arguments: [String] = []
+    for field in structure.fields {
+      let zero: String? =
+        switch field.type {
+        case .value(.string): "\"\""
+        case .value(.bool): "false"
+        case .value(.int), .value(.int64), .value(.double): "0"
+        case .value(.list): "[]"
+        case .value(.optional), .time: nil
+        case .value(.structure(let name)): try swiftBuilt(try self.structure(named: name))
+        }
+      if let value = setting[field.name] ?? zero {
+        arguments.append("\(field.name): \(value)")
+      }
+    }
+    return "API.\(structure.name)(\(arguments.joined(separator: ", ")))"
+  }
+
   static func swiftRawString(_ text: String) -> String {
     var hashes = "#"
     while text.contains("\"" + hashes) {
@@ -195,25 +216,31 @@ struct WireFixture {
       out +=
         "        for json in [\"{}\", \(Self.swiftRawString(nullObject(structure))), Self.unknownKey] {\n"
       out +=
-        "            try #expect(Set([decoded(API.\(name).self, json)]) == [API.\(name)()], \"\(name) from \\(json)\")\n"
+        "            try #expect(Set([decoded(API.\(name).self, json)]) == [\(try swiftBuilt(structure))], \"\(name) from \\(json)\")\n"
       out += "        }\n"
     }
     let (keyed, int) = try field(.value(.int))
+    let (timed, time) = try field(.time)
+    let (zero, one) = (try swiftBuilt(keyed), try swiftBuilt(keyed, setting: [int.name: "1"]))
     out += #"""
           }
 
-          /// The memberwise init takes no argument or one, the rest defaulting, and
-          /// what it builds is a dictionary key: Hashable, with an Int from the schema's.
-          @Test func aTypeBuiltWithOneArgumentIsAKeyApartFromItsDefaults() {
-              let keys = [API.\#(keyed.name)(): "none", API.\#(keyed.name)(\#(int.name): 1): "one"]
-              #expect(keys[API.\#(keyed.name)(\#(int.name): 1)] == "one")
-              #expect(keys[API.\#(keyed.name)()] == "none")
+          /// The memberwise init takes each field that is not optional, an optional
+          /// one is nil when it is not given, and what the init builds is a dictionary
+          /// key: Hashable, with an Int from the schema's.
+          @Test func aTypeIsBuiltWithEachArgumentThatIsNotOptionalAndIsAKey() {
+              let keys = [\#(zero): "none", \#(one): "one"]
+              #expect(keys[\#(one)] == "one")
+              #expect(keys[\#(zero)] == "none")
+              #expect(\#(try swiftBuilt(timed)).\#(time.name) == nil)
           }
 
       """#
-    let (timed, time) = try field(.time)
     let (type, name, key) = (timed.name, time.name, time.jsonName)
     let (made, under) = (Self.madeSecond, Self.underItsMillisecond)
+    let at = { (seconds: String) in
+      try swiftBuilt(timed, setting: [name: "Date(timeIntervalSince1970: \(seconds))"])
+    }
     out += #"""
 
           /// A time the app made, finer than a millisecond, is written as the
@@ -226,16 +253,16 @@ struct WireFixture {
               encoder.dateEncodingStrategy = .iso8601
               let decoder = JSONDecoder()
               decoder.dateDecodingStrategy = .iso8601
-              let made = API.\#(type)(\#(name): Date(timeIntervalSince1970: \#(made).1234))
+              let made = \#(try at("\(made).1234"))
               let written = try encoder.encode(made)
               #expect(String(decoding: written, as: UTF8.self).contains(#""\#(key)":\#(made)123"#))
               #expect(try decoder.decode(API.\#(type).self, from: written).\#(name) == Date(timeIntervalSince1970: \#(made).123))
-              let pastTheHalf = try encoder.encode(API.\#(type)(\#(name): Date(timeIntervalSince1970: \#(made).1236)))
+              let pastTheHalf = try encoder.encode(\#(try at("\(made).1236")))
               #expect(String(decoding: pastTheHalf, as: UTF8.self).contains(#""\#(key)":\#(made)124"#))
               // a Date holds this one a hair under its millisecond: a writer that drops the fraction writes ...819
               #expect(try roundTripped(API.\#(type).self, #"{"\#(key)":\#(under)}"#).contains(#""\#(key)":\#(under)"#))
-              #expect(try !String(decoding: encoder.encode(API.\#(type)()), as: UTF8.self).contains(#""\#(key)""#))
-              #expect(throws: EncodingError.self) { try encoder.encode(API.\#(type)(\#(name): Date(timeIntervalSince1970: .infinity))) }
+              #expect(try !String(decoding: encoder.encode(\#(try swiftBuilt(timed))), as: UTF8.self).contains(#""\#(key)""#))
+              #expect(throws: EncodingError.self) { try encoder.encode(\#(try at(".infinity"))) }
               for text in [#""tomorrow""#, #""\#(made)123""#] {
                   #expect(throws: DecodingError.self, "\(text)") { try decoder.decode(API.\#(type).self, from: Data("{\"\#(key)\":\(text)}".utf8)) }
               }
