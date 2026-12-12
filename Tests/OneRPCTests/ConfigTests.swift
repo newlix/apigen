@@ -1,6 +1,6 @@
 import Testing
 
-@testable import SwiftRPC
+@testable import OneRPC
 
 private func config() -> Config {
   Config(
@@ -124,37 +124,37 @@ struct ConfigTests {
   @Test(arguments: [
     (
       Server(file: "", apiModule: "API"),
-      "swift-rpc: server.file is required"
+      "swift-onerpc: server.file is required"
     ),
     (
       Server(file: "Sources/Server/API.server.generated.swift", apiModule: ""),
-      "swift-rpc: server.apiModule is required"
+      "swift-onerpc: server.apiModule is required"
     ),
     (
       Server(file: "Sources/Server/API.server.generated", apiModule: "API"),
-      "swift-rpc: server.file Sources/Server/API.server.generated does not end in .swift"
+      "swift-onerpc: server.file Sources/Server/API.server.generated does not end in .swift"
     ),
     (
       Server(file: "Sources/Server/API.server.generated.swift", apiModule: "Sources/API"),
-      "swift-rpc: server.apiModule Sources/API is not a module's name, a letter then letters, digits and _: the module that compiles swiftFile"
+      "swift-onerpc: server.apiModule Sources/API is not a module's name, a letter then letters, digits and _: the module that compiles swiftFile"
     ),
     (
       Server(file: "Schema/API.server.generated.swift", apiModule: "API"),
-      "swift-rpc: server.file Schema/API.server.generated.swift is inside schemaFolder Schema/, where it would be read as schema; write it where the server compiles it"
+      "swift-onerpc: server.file Schema/API.server.generated.swift is inside schemaFolder Schema/, where it would be read as schema; write it where the server compiles it"
     ),
     (
       Server(file: "./Sources/Server/../API/API.generated.swift", apiModule: "API"),
-      "swift-rpc: server.file ./Sources/Server/../API/API.generated.swift is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports API"
+      "swift-onerpc: server.file ./Sources/Server/../API/API.generated.swift is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports API"
     ),
     (
       Server(file: "Sources/API/API.server.generated.swift", apiModule: "API"),
-      "swift-rpc: server.file Sources/API/API.server.generated.swift is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports API"
+      "swift-onerpc: server.file Sources/API/API.server.generated.swift is in swiftFile's folder, which the apps compile; write it in the folder of a server's module that imports API"
     ),
   ])
   func aServerThatCannotBeWrittenIsRefused(server: Server, refusal: String) {
     var config = config()
     config.server = server
-    #expect(throws: Refusal(String(refusal.dropFirst("swift-rpc: ".count)))) {
+    #expect(throws: Refusal(String(refusal.dropFirst("swift-onerpc: ".count)))) {
       try checked(config)
     }
   }

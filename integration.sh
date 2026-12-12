@@ -54,7 +54,7 @@ if ! command -v swift >/dev/null; then
   result "swift (Linux)" not-run "no swift here"
   result "swift (unhandled method)" not-run "no swift here"
 else
-  if (cd "$root" && env -u SWIFTRPC_UPDATE swift test --filter theIntegrationProjectsHoldWhatTheModuleWritesNow) >"$work/generated.out" 2>&1 &&
+  if (cd "$root" && env -u ONERPC_UPDATE swift test --filter theIntegrationProjectsHoldWhatTheModuleWritesNow) >"$work/generated.out" 2>&1 &&
     grep -Eq 'Test run with 1 test in .* passed' "$work/generated.out"; then
     result generated passed "integration/ holds what the module writes now"
   else
@@ -62,7 +62,7 @@ else
     result generated failed "integration/ is stale, or the module's test of it did not run"
   fi
   if mkdir "$work/linux" && copy swift | tar -C "$work/linux" -xf -; then
-    (cd "$work/linux/integration/swift" && env -u SWIFTRPC_UPDATE swift test) >"$work/linux.out" 2>&1
+    (cd "$work/linux/integration/swift" && env -u ONERPC_UPDATE swift test) >"$work/linux.out" 2>&1
     swift_result "swift (Linux)" "$work/linux.out"
     # in the copy just built, each of the tests' handlers loses one method's function
     sed -i -e 's/^  func putDraft(/  func putDraftOfAnotherName(/' -e 's/^  func putNote(/  func putNoteOfAnotherName(/' \
@@ -84,7 +84,7 @@ fi
 
 if remote=$(ssh "$mac" 'command -v swift >/dev/null && mktemp -d'); then
   copy swift |
-    ssh "$mac" "tar -C '$remote' -xf - && cd '$remote/integration/swift' && env -u SWIFTRPC_UPDATE swift test" >"$work/darwin.out" 2>&1
+    ssh "$mac" "tar -C '$remote' -xf - && cd '$remote/integration/swift' && env -u ONERPC_UPDATE swift test" >"$work/darwin.out" 2>&1
   swift_result "swift (Darwin)" "$work/darwin.out"
 else
   remote=""

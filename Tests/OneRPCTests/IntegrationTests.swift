@@ -1,13 +1,13 @@
 import Foundation
 import Testing
 
-@testable import SwiftRPC
+@testable import OneRPC
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   .deletingLastPathComponent()
   .deletingLastPathComponent()
 
-private let schemaFolder = "Tests/SwiftRPCTests/Fixtures/"
+private let schemaFolder = "Tests/OneRPCTests/Fixtures/"
 private let kotlinPackage = "app.api"
 private let serverFile = "integration/swift/Sources/Server/API.server.generated.swift"
 
@@ -139,11 +139,11 @@ struct IntegrationTests {
     ]
     for (path, content) in files.sorted(by: { $0.key < $1.key }) {
       let file = root.appending(path: path)
-      if ProcessInfo.processInfo.environment["SWIFTRPC_UPDATE"] == "1" {
+      if ProcessInfo.processInfo.environment["ONERPC_UPDATE"] == "1" {
         try Data(content.utf8).write(to: file)
       }
       let isHeld = (try? String(contentsOf: file, encoding: .utf8)) == content
-      #expect(isHeld, "\(path) is stale: SWIFTRPC_UPDATE=1 swift test rewrites it")
+      #expect(isHeld, "\(path) is stale: ONERPC_UPDATE=1 swift test rewrites it")
     }
   }
 
@@ -326,7 +326,7 @@ struct IntegrationTests {
     }
   }
 
-  /// With SWIFTRPC_UPDATE exported, a gate run would rewrite a stale integration/ and pass.
+  /// With ONERPC_UPDATE exported, a gate run would rewrite a stale integration/ and pass.
   @Test(arguments: ["scripts/gate.sh", "integration.sh"])
   func theGatesScriptsRunSwiftTestWithTheUpdateVariableUnset(path: String) throws {
     let script = try String(contentsOf: root.appending(path: path), encoding: .utf8)
@@ -337,8 +337,8 @@ struct IntegrationTests {
     #expect(!runs.isEmpty)
     for run in runs {
       #expect(
-        run.hasSuffix("env -u SWIFTRPC_UPDATE "),
-        "\(path) runs swift test after \"…\(run.suffix(40))\": write env -u SWIFTRPC_UPDATE before it"
+        run.hasSuffix("env -u ONERPC_UPDATE "),
+        "\(path) runs swift test after \"…\(run.suffix(40))\": write env -u ONERPC_UPDATE before it"
       )
     }
   }

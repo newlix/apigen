@@ -21,7 +21,7 @@ run() {
 # swift test exits 0 when no test ran
 tests() {
   local output status=0
-  output=$(env -u SWIFTRPC_UPDATE swift test --skip-build 2>&1) || status=$?
+  output=$(env -u ONERPC_UPDATE swift test --skip-build 2>&1) || status=$?
   printf '%s\n' "$output"
   [ "$status" -eq 0 ] || return "$status"
   if grep -q 'Test run with 0 tests' <<<"$output"; then
@@ -33,19 +33,19 @@ tests() {
 
 acceptance() {
   if grep -rn '@testable' Tests/AcceptanceTests; then
-    echo "Tests/AcceptanceTests imports with @testable: a test that needs what is not public is a unit test, in Tests/SwiftRPCTests"
+    echo "Tests/AcceptanceTests imports with @testable: a test that needs what is not public is a unit test, in Tests/OneRPCTests"
     return 1
   fi
 }
 
 # a Swift test cannot see a default: a call that leaves the argument out compiles with one
 access() {
-  if grep -n 'case post(.*=' Sources/SwiftRPC/Config.swift; then
+  if grep -n 'case post(.*=' Sources/OneRPC/Config.swift; then
     echo "Method.post has an argument with a default: each method says its access, and its other arguments, where it is listed"
     return 1
   fi
-  grep -q 'case post(name: String, input: String, output: String, access: Access)$' Sources/SwiftRPC/Config.swift ||
-    { echo "Sources/SwiftRPC/Config.swift no longer declares Method.post as this check reads it; correct the check"; return 1; }
+  grep -q 'case post(name: String, input: String, output: String, access: Access)$' Sources/OneRPC/Config.swift ||
+    { echo "Sources/OneRPC/Config.swift no longer declares Method.post as this check reads it; correct the check"; return 1; }
 }
 
 run format scripts/swift-format.sh lint

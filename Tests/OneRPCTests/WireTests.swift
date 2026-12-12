@@ -3,7 +3,7 @@ import SwiftParser
 import SwiftSyntax
 import Testing
 
-@testable import SwiftRPC
+@testable import OneRPC
 
 private final class UnqualifiedTypeNames: SyntaxVisitor {
   var found: Set<String> = []

@@ -1,6 +1,6 @@
 import Testing
 
-@testable import SwiftRPC
+@testable import OneRPC
 
 struct DeclarationsTests {
   @Test func aStructDeclaredInsideAStructIsFoundAfterItAndIsNoProblemOfIt() throws {

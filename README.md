@@ -1,4 +1,4 @@
-# swift-rpc
+# swift-onerpc
 
 Agents write this project entirely, and it is fully optimized for agent vibe coding, debugging, and RSI.
 
@@ -9,7 +9,7 @@ server to write, so a method the server does not handle does not compile. A miss
 already installed. The Swift types are public, `Codable`, `Hashable` and `Sendable`, with a public memberwise init
 whose every argument defaults to its field's zero value.
 
-The schema is plain Swift structs in a folder no target compiles. `SwiftRPC` reads it as syntax: each struct's `var`
+The schema is plain Swift structs in a folder no target compiles. `OneRPC` reads it as syntax: each struct's `var`
 properties are its fields, a field's JSON name is its property's own name (or its raw value in a `CodingKeys` enum the
 struct declares), and `Config` lists the methods and any other types the apps use.
 
@@ -38,17 +38,17 @@ struct ErrorBody {
 
 ```swift
 // swift-tools-version: 6.2
-// Package.swift: only the generate executable depends on SwiftRPC, which brings swift-syntax; the test target
+// Package.swift: only the generate executable depends on OneRPC, which brings swift-syntax; the test target
 // depends on generate, and no target the server or an app links depends on either
 import PackageDescription
 
 let package = Package(
   name: "server",
   platforms: [.macOS(.v13)],
-  dependencies: [.package(url: "https://github.com/newlix/swift-rpc.git", branch: "main")],
+  dependencies: [.package(url: "https://github.com/newlix/swift-onerpc.git", branch: "main")],
   targets: [
     .target(name: "API"),
-    .executableTarget(name: "generate", dependencies: [.product(name: "SwiftRPC", package: "swift-rpc")]),
+    .executableTarget(name: "generate", dependencies: [.product(name: "OneRPC", package: "swift-onerpc")]),
     .testTarget(name: "GenerateTests", dependencies: ["generate"]),
   ]
 )
@@ -57,7 +57,7 @@ let package = Package(
 ```swift
 // Sources/generate/main.swift
 import Foundation
-import SwiftRPC
+import OneRPC
 
 func config() -> Config {
   Config(
@@ -83,7 +83,7 @@ prints them:
 ```swift
 // Tests/GenerateTests/GenerateTests.swift
 import Foundation
-import SwiftRPC
+import OneRPC
 import Testing
 
 @testable import generate
@@ -166,7 +166,7 @@ What `generate`, `write` and `staleFiles` cannot write they refuse by throwing a
 with its file and line and names the type, the field and the way to write it; one about the `Config` names its value:
 
 ```
-swift-rpc: Schema/Note.swift:6: Note.due has type Date; a time is a field of type Date?, nil for no time
+swift-onerpc: Schema/Note.swift:6: Note.due has type Date; a time is a field of type Date?, nil for no time
 ```
 
 A word Swift or Kotlin reserves is written between backticks.
@@ -185,12 +185,12 @@ seconds as a `Double`, writes the nearest.
 ## Tests
 
 The wire format (JSON names, zero values for missing keys, number precision, times) is tested on this module's own schema,
-`Tests/SwiftRPCTests/Fixtures/Wire.swift`, whose fields hold every shape `generate` takes; a test fails when it takes a
+`Tests/OneRPCTests/Fixtures/Wire.swift`, whose fields hold every shape `generate` takes; a test fails when it takes a
 shape no such field holds. `integration/` holds what the module writes from it: the two generated API files and the
 server's, a sample of every type in `wire.json`, and each app's wire tests; the server tests beside them are written
 by hand. Each number's sample is one a narrower reader changes (an odd
 `Int` or `Int64` above 2^53, a `Double` a third past an integer, a time off the whole second). `swift test` fails
-while a file under `integration/` is stale, and `SWIFTRPC_UPDATE=1 swift test` rewrites them.
+while a file under `integration/` is stale, and `ONERPC_UPDATE=1 swift test` rewrites them.
 
 `./integration.sh <mac-ssh-host>`, from Linux, runs these and prints each as ran and passed, FAILED or NOT RUN, with
 what a failing test wanted and got:
@@ -214,4 +214,4 @@ scripts/gate.sh <mac-ssh-host>
 swift-format's lint with `.swift-format`, no `@testable` in `Tests/AcceptanceTests`, no default on an argument of
 `Method.post`, the build with every warning
 an error, `swift test`, and `./integration.sh`; it prints each step with its seconds, then `gate: ok`. Both scripts
-run `swift test` with `SWIFTRPC_UPDATE` unset: they check `integration/` and never rewrite it.
+run `swift test` with `ONERPC_UPDATE` unset: they check `integration/` and never rewrite it.

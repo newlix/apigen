@@ -1,6 +1,6 @@
 import Testing
 
-@testable import SwiftRPC
+@testable import OneRPC
 
 private let file = "Schema/A.swift"
 

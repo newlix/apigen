@@ -1,6 +1,6 @@
 import Testing
 
-@testable import SwiftRPC
+@testable import OneRPC
 
 private func field(_ name: String, _ type: FieldType) -> Field {
   Field(name: name, isEscaped: false, jsonName: name, type: type)

@@ -4,17 +4,17 @@ import PackageDescription
 let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]
 
 let package = Package(
-  name: "swift-rpc",
+  name: "swift-onerpc",
   platforms: [.macOS(.v13)],
   products: [
-    .library(name: "SwiftRPC", targets: ["SwiftRPC"])
+    .library(name: "OneRPC", targets: ["OneRPC"])
   ],
   dependencies: [
     .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0")
   ],
   targets: [
     .target(
-      name: "SwiftRPC",
+      name: "OneRPC",
       dependencies: [
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "SwiftParser", package: "swift-syntax"),
@@ -22,14 +22,14 @@ let package = Package(
       ],
       swiftSettings: strict),
     .testTarget(
-      name: "SwiftRPCTests",
+      name: "OneRPCTests",
       dependencies: [
-        "SwiftRPC",
+        "OneRPC",
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "SwiftParser", package: "swift-syntax"),
       ],
       swiftSettings: strict),
     .testTarget(
-      name: "AcceptanceTests", dependencies: ["SwiftRPC"], swiftSettings: strict),
+      name: "AcceptanceTests", dependencies: ["OneRPC"], swiftSettings: strict),
   ]
 )

@@ -63,7 +63,7 @@ public struct Refusal: Error, Equatable, CustomStringConvertible {
   public let description: String
 
   init(_ what: String) {
-    description = "swift-rpc: " + what
+    description = "swift-onerpc: " + what
   }
 
   init(_ what: String, file: String, line: Int) {
